@@ -71,7 +71,7 @@ export default function PersonDrawer({
   };
 
   return (
-    <aside className="glass-panel fixed bottom-0 left-0 right-0 z-40 flex max-h-[62vh] w-full flex-col rounded-t-3xl bg-[#080d1a]/95 shadow-2xl md:bottom-20 md:left-auto md:right-4 md:top-20 md:max-h-none md:w-[372px] md:rounded-2xl">
+    <aside className="glass-panel fixed bottom-0 left-0 right-0 z-40 flex max-h-[62vh] w-full flex-col rounded-t-3xl bg-[#080d1a]/95 shadow-2xl md:bottom-[104px] md:left-auto md:right-4 md:top-20 md:max-h-none md:w-[372px] md:rounded-2xl">
       {/* Header */}
       <div className="flex items-start justify-between gap-3 border-b border-white/10 p-5">
         <div className="min-w-0">
