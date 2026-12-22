@@ -12,7 +12,8 @@ interface NeuralGraph3DProps {
   selectedId: string | null;
   highlightPersonIds: string[];
   highlightFactIds: string[];
-  focusRequest: { id: string; nonce: number } | null;
+  focusRequest: { id: string; nonce: number; distance?: number } | null;
+  tourActive?: boolean;
   onSelectPerson: (id: string) => void;
   onLodChange?: (lod: LodMode) => void;
 }
@@ -182,6 +183,7 @@ export default function NeuralGraph3D({
   highlightPersonIds,
   highlightFactIds,
   focusRequest,
+  tourActive = false,
   onSelectPerson,
   onLodChange,
 }: NeuralGraph3DProps) {
@@ -237,10 +239,10 @@ export default function NeuralGraph3D({
 
   useEffect(() => {
     if (focusRequest) {
-      flyToNode(focusRequest.id, 34);
+      flyToNode(focusRequest.id, focusRequest.distance ?? 34);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [focusRequest?.nonce, focusRequest?.id]);
+  }, [focusRequest?.nonce, focusRequest?.id, focusRequest?.distance]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -401,7 +403,35 @@ export default function NeuralGraph3D({
       });
     }
 
-    // ---- Edges (ParentageFacts as glowing Bezier neural synapses + traveling impulses) ----
+    // ---- Celestial Astrolabe Rings at Iconic Era Milestones ----
+    const ringMilestones = [
+      { id: 'borte-chino', radius: 13, color: '#A78BFA', opacity: 0.22 },
+      { id: 'chinggis', radius: 22, color: '#E2B24A', opacity: 0.30 },
+      { id: 'kublai', radius: 17, color: '#F59E0B', opacity: 0.22 },
+      { id: 'dayan-khan', radius: 18, color: '#38BDF8', opacity: 0.25 },
+      { id: 'ligden-khan', radius: 14, color: '#38BDF8', opacity: 0.20 },
+    ];
+    const eraRings: THREE.Mesh[] = [];
+    for (const rm of ringMilestones) {
+      const center = positions.get(rm.id);
+      if (!center) continue;
+      const ringGeo = new THREE.TorusGeometry(rm.radius, 0.085, 10, 96);
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(rm.color),
+        transparent: true,
+        opacity: rm.opacity,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      disposables.push(ringGeo, ringMat);
+      const ring = new THREE.Mesh(ringGeo, ringMat);
+      ring.position.set(center.x, center.y, center.z);
+      ring.rotation.x = Math.PI / 2.08;
+      scene.add(ring);
+      eraRings.push(ring);
+    }
+
+    // ---- Edges (Real-time Curved Glowing Synapse Tubes + Traveling Impulses) ----
     interface Impulse {
       mesh: THREE.Mesh;
       curve: THREE.QuadraticBezierCurve3;
@@ -409,7 +439,8 @@ export default function NeuralGraph3D({
       speed: number;
     }
     const impulses: Impulse[] = [];
-    const impulseGeo = new THREE.SphereGeometry(0.28, 10, 10);
+    const impulseGeo = new THREE.SphereGeometry(0.32, 12, 12);
+    const tubeMatsToPulse: { mat: THREE.MeshBasicMaterial; baseOpacity: number; phase: number }[] = [];
     disposables.push(impulseGeo);
 
     for (const f of state.facts) {
@@ -421,14 +452,12 @@ export default function NeuralGraph3D({
       const isHighlight = highlightFactSet.has(f.factId);
       const isDisputed = f.status === 'DISPUTED';
       const isPending = f.status === 'CONSENSUS_PENDING' || f.status === 'PROPOSED';
+      const isMainGolden = f.isLegallyLocked && !isHighlight && !isDisputed;
 
       const mid = a.clone().lerp(b, 0.5);
-      mid.x += (a.x > b.x ? 1 : -1) * 0.85;
-      mid.z += 0.9;
+      mid.x += (a.x > b.x ? 1 : -1) * 1.15;
+      mid.z += 1.25;
       const curve = new THREE.QuadraticBezierCurve3(a, mid, b);
-      const pts = curve.getPoints(20);
-      const lineGeo = new THREE.BufferGeometry().setFromPoints(pts);
-      disposables.push(lineGeo);
 
       const lineColor = isHighlight
         ? '#38BDF8'
@@ -438,28 +467,54 @@ export default function NeuralGraph3D({
             ? '#F59E0B'
             : '#E2B24A';
 
-      const lineMat = new THREE.LineBasicMaterial({
+      // Inner crisp glowing TubeGeometry filament
+      const coreRadius = isHighlight ? 0.28 : isDisputed ? 0.20 : isMainGolden ? 0.14 : 0.10;
+      const coreGeo = new THREE.TubeGeometry(curve, 20, coreRadius, 6, false);
+      const coreMat = new THREE.MeshBasicMaterial({
         color: new THREE.Color(lineColor),
         transparent: true,
-        opacity: isHighlight ? 0.98 : isDisputed ? 0.85 : 0.42,
+        opacity: isHighlight ? 0.96 : isDisputed ? 0.85 : isMainGolden ? 0.58 : 0.40,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
       });
-      disposables.push(lineMat);
-      scene.add(new THREE.Line(lineGeo, lineMat));
+      disposables.push(coreGeo, coreMat);
+      scene.add(new THREE.Mesh(coreGeo, coreMat));
+      tubeMatsToPulse.push({
+        mat: coreMat,
+        baseOpacity: coreMat.opacity,
+        phase: (a.y + b.y) * 0.08,
+      });
 
-      // Add glowing synapse pulse traveling along highlighted or golden edges
-      if (isHighlight || isDisputed || Math.random() < 0.42) {
+      // Soft outer halo sheath for highlighted, disputed, and primary Golden Lineage arcs
+      if (isHighlight || isDisputed || isMainGolden) {
+        const sheathGeo = new THREE.TubeGeometry(curve, 16, coreRadius * 2.6, 6, false);
+        const sheathMat = new THREE.MeshBasicMaterial({
+          color: new THREE.Color(lineColor),
+          transparent: true,
+          opacity: isHighlight ? 0.28 : isDisputed ? 0.18 : 0.10,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        disposables.push(sheathGeo, sheathMat);
+        scene.add(new THREE.Mesh(sheathGeo, sheathMat));
+      }
+
+      // Add glowing synapse pulse traveling along highlighted, disputed, or golden edges
+      if (isHighlight || isDisputed || Math.random() < 0.55) {
         const pMat = new THREE.MeshBasicMaterial({
-          color: new THREE.Color(isHighlight ? '#7DD3FC' : isDisputed ? '#FDA4AF' : '#F8E3A3'),
+          color: new THREE.Color(isHighlight ? '#BAE6FD' : isDisputed ? '#FECDD3' : '#FEF3C7'),
+          blending: THREE.AdditiveBlending,
         });
         disposables.push(pMat);
         const pMesh = new THREE.Mesh(impulseGeo, pMat);
-        if (isHighlight) pMesh.scale.setScalar(1.8);
+        if (isHighlight) pMesh.scale.setScalar(1.9);
+        else if (isDisputed) pMesh.scale.setScalar(1.3);
         scene.add(pMesh);
         impulses.push({
           mesh: pMesh,
           curve,
           t: Math.random(),
-          speed: isHighlight ? 0.0085 : 0.0032 + Math.random() * 0.0022,
+          speed: isHighlight ? 0.0095 : 0.0038 + Math.random() * 0.0025,
         });
       }
     }
@@ -580,6 +635,14 @@ export default function NeuralGraph3D({
         h.sprite.scale.set(s, s, 1);
       }
 
+      // Subtle living pulse on glowing synapse tubes & astrolabe rings
+      for (const tp of tubeMatsToPulse) {
+        tp.mat.opacity = tp.baseOpacity * (0.86 + 0.14 * Math.sin(elapsed * 2.1 + tp.phase));
+      }
+      for (let i = 0; i < eraRings.length; i++) {
+        eraRings[i].rotation.z = elapsed * (i % 2 === 0 ? 0.08 : -0.06);
+      }
+
       // Move traveling synaptic impulses along links
       for (const imp of impulses) {
         imp.t = (imp.t + imp.speed) % 1;
@@ -644,7 +707,8 @@ export default function NeuralGraph3D({
         </div>
       )}
 
-      {/* Bottom Floating Quick Camera Presets */}
+      {/* Bottom Floating Quick Camera Presets (hidden during guided tour) */}
+      {!tourActive && (
       <div className="pointer-events-none absolute bottom-4 left-1/2 z-20 hidden -translate-x-1/2 items-center justify-center gap-1 rounded-2xl glass-panel px-2 py-1.5 sm:flex">
         {[
           { id: 'borte-chino', label: 'Бөртэ Чоно' },
@@ -670,6 +734,7 @@ export default function NeuralGraph3D({
           </button>
         ))}
       </div>
+      )}
 
       {/* Bottom-Right LOD Badge & Camera Controls */}
       <div className="absolute bottom-5 right-5 z-20 flex flex-col items-end gap-2">

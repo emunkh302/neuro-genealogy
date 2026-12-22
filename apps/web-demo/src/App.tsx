@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   Calculator,
+  Compass,
   Download,
   GitFork,
   History,
@@ -41,6 +42,7 @@ import {
   KinshipPanel,
   LineageProofPanel,
 } from './components/FeaturePanels';
+import GuidedTourOverlay, { GOLDEN_LINEAGE_TOUR } from './components/GuidedTourOverlay';
 
 type ActivePanel = 'NONE' | 'KINSHIP' | 'LINEAGE' | 'CONSENSUS' | 'AUDIT';
 
@@ -50,9 +52,14 @@ export default function App() {
   );
   const [viewMode, setViewMode] = useState<'3D' | 'TIMELINE'>('3D');
   const [selectedId, setSelectedId] = useState<string | null>('chinggis');
-  const [focusRequest, setFocusRequest] = useState<{ id: string; nonce: number } | null>(null);
+  const [focusRequest, setFocusRequest] = useState<{ id: string; nonce: number; distance?: number } | null>(null);
   const [activePanel, setActivePanel] = useState<ActivePanel>('NONE');
   const [modalMode, setModalMode] = useState<ModalMode | null>(null);
+
+  // Guided Tour state («Алтан ургийн аялал»)
+  const [tourOpen, setTourOpen] = useState(false);
+  const [tourIndex, setTourIndex] = useState(0);
+  const [tourPlaying, setTourPlaying] = useState(false);
 
   // Search state
   const [searchQuery, setSearchQuery] = useState('');
@@ -109,11 +116,27 @@ export default function App() {
     }
   }, [kinshipActive, activePanel, kinshipResult?.commonAncestorId]);
 
-  const selectAndFocus = (id: string) => {
+  const selectAndFocus = (id: string, distance?: number) => {
     setSelectedId(id);
-    setFocusRequest({ id, nonce: Date.now() });
+    setFocusRequest({ id, nonce: Date.now(), distance });
     setSearchOpen(false);
     setSearchQuery('');
+  };
+
+  const jumpTour = (idx: number) => {
+    const safeIdx = (idx + GOLDEN_LINEAGE_TOUR.length) % GOLDEN_LINEAGE_TOUR.length;
+    const stop = GOLDEN_LINEAGE_TOUR[safeIdx];
+    setTourIndex(safeIdx);
+    setViewMode('3D');
+    setActivePanel('NONE');
+    setSelectedId(stop.personId);
+    setFocusRequest({ id: stop.personId, nonce: Date.now(), distance: stop.distance ?? 32 });
+  };
+
+  const startTour = () => {
+    setTourOpen(true);
+    setTourPlaying(true);
+    jumpTour(0);
   };
 
   // ---- Mutations ----
@@ -553,6 +576,14 @@ export default function App() {
           </div>
 
           <button
+            onClick={startTour}
+            className="hidden items-center gap-1.5 rounded-2xl border border-altan-400/35 bg-altan-500/15 px-3 py-2 text-xs font-semibold text-altan-200 transition hover:bg-altan-500/25 lg:flex"
+          >
+            <Compass className="h-3.5 w-3.5 text-altan-400" />
+            Алтан ургийн аялал
+          </button>
+
+          <button
             onClick={() => setModalMode({ type: 'NEW_ROOT' })}
             className="flex items-center gap-1.5 rounded-2xl bg-gradient-to-r from-altan-400 to-altan-600 px-3.5 py-2 text-xs font-bold text-obsidian shadow-lg shadow-amber-900/35 transition hover:brightness-110"
           >
@@ -614,6 +645,12 @@ export default function App() {
 
       {/* Mobile Compact Feature Bar */}
       <div className="absolute left-3 top-[68px] z-20 flex gap-1.5 overflow-x-auto md:hidden">
+        <button
+          onClick={startTour}
+          className="whitespace-nowrap rounded-xl border border-altan-400/35 bg-altan-500/20 px-3 py-1.5 text-[11px] font-semibold text-altan-200"
+        >
+          Аялал
+        </button>
         {[
           { key: 'KINSHIP' as const, label: '9 үе' },
           { key: 'LINEAGE' as const, label: 'Шалгуур' },
@@ -641,6 +678,7 @@ export default function App() {
             highlightPersonIds={kinshipResult?.pathPersonIds ?? []}
             highlightFactIds={kinshipResult?.pathFactIds ?? []}
             focusRequest={focusRequest}
+            tourActive={tourOpen}
             onSelectPerson={(id) => setSelectedId(id)}
           />
         ) : (
@@ -702,8 +740,8 @@ export default function App() {
         <AuditPanel state={state} onClose={() => setActivePanel('NONE')} />
       )}
 
-      {/* ---- Right Person Inspector Drawer ---- */}
-      {selectedPerson && (
+      {/* ---- Right Person Inspector Drawer (hidden during guided tour for unobstructed cinema view) ---- */}
+      {selectedPerson && !tourOpen && (
         <PersonDrawer
           person={selectedPerson}
           state={state}
@@ -719,6 +757,22 @@ export default function App() {
             setKinA(id);
             setKinshipActive(true);
             setActivePanel('KINSHIP');
+          }}
+        />
+      )}
+
+      {/* ---- Guided Tour Overlay («Алтан ургийн аялал») ---- */}
+      {tourOpen && (
+        <GuidedTourOverlay
+          stepIndex={tourIndex}
+          isPlaying={tourPlaying}
+          onPrev={() => jumpTour(tourIndex - 1)}
+          onNext={() => jumpTour(tourIndex + 1)}
+          onJump={jumpTour}
+          onTogglePlay={() => setTourPlaying((p) => !p)}
+          onClose={() => {
+            setTourOpen(false);
+            setTourPlaying(false);
           }}
         />
       )}
