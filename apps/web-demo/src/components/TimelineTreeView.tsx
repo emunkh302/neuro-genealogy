@@ -20,7 +20,7 @@ export default function TimelineTreeView({
   const highlightSet = new Set(highlightPersonIds);
 
   return (
-    <div className="h-full w-full overflow-y-auto px-5 pb-24 pt-24 md:px-10">
+    <div className="h-full w-full overflow-y-auto px-5 pb-28 pt-28 md:pl-24 md:pr-10 md:pt-24">
       <div className="mx-auto max-w-5xl space-y-10">
         <div className="flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
           <div>
@@ -119,7 +119,11 @@ export default function TimelineTreeView({
                                 <span>
                                   {p.reignYears
                                     ? p.reignYears
-                                    : `${p.birthYearApprox}${p.deathYearApprox ? `–${p.deathYearApprox}` : '–одоо'}`}
+                                    : p.deathYearApprox
+                                      ? `${p.birthYearApprox}–${p.deathYearApprox}`
+                                      : p.status === 'ALIVE'
+                                        ? `${p.birthYearApprox}–одоо`
+                                        : `~${p.birthYearApprox} он`}
                                 </span>
                               </>
                             )}

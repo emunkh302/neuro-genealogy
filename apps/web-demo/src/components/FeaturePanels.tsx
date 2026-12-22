@@ -55,7 +55,7 @@ export function KinshipPanel({
           : 'border-white/10 bg-white/[0.03] text-slate-300';
 
   return (
-    <div className="glass-panel absolute left-4 top-20 z-30 flex max-h-[calc(100vh-110px)] w-[360px] max-w-[calc(100vw-32px)] flex-col rounded-2xl p-5">
+    <div className="glass-panel absolute left-4 top-20 z-30 flex max-h-[calc(100vh-160px)] w-[356px] max-w-[calc(100vw-32px)] flex-col rounded-2xl p-5 md:left-[76px]">
       <div className="flex items-start justify-between gap-2">
         <div>
           <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-emerald-400">
@@ -185,7 +185,7 @@ export function LineageProofPanel({ onClose }: { onClose: () => void }) {
   const res = validateProofOfLineage(currentYear, historicalYear, generations);
 
   return (
-    <div className="glass-panel absolute left-4 top-20 z-30 flex w-[360px] max-w-[calc(100vw-32px)] flex-col rounded-2xl p-5">
+    <div className="glass-panel absolute left-4 top-20 z-30 flex w-[356px] max-w-[calc(100vw-32px)] flex-col rounded-2xl p-5 md:left-[76px]">
       <div className="flex items-start justify-between gap-2">
         <div>
           <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-purple-300">
@@ -330,7 +330,7 @@ export function ConsensusPanel({
   };
 
   return (
-    <div className="glass-panel absolute left-4 top-20 z-30 flex max-h-[calc(100vh-110px)] w-[390px] max-w-[calc(100vw-32px)] flex-col rounded-2xl p-5">
+    <div className="glass-panel absolute left-4 top-20 z-30 flex max-h-[calc(100vh-160px)] w-[380px] max-w-[calc(100vw-32px)] flex-col rounded-2xl p-5 md:left-[76px]">
       <div className="flex items-start justify-between gap-2">
         <div>
           <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-amber-400">
@@ -516,7 +516,7 @@ export function AuditPanel({
   onClose: () => void;
 }) {
   return (
-    <div className="glass-panel absolute left-4 top-20 z-30 flex max-h-[calc(100vh-110px)] w-[390px] max-w-[calc(100vw-32px)] flex-col rounded-2xl p-5">
+    <div className="glass-panel absolute left-4 top-20 z-30 flex max-h-[calc(100vh-160px)] w-[380px] max-w-[calc(100vw-32px)] flex-col rounded-2xl p-5 md:left-[76px]">
       <div className="flex items-start justify-between gap-2">
         <div>
           <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-sky-400">

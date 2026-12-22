@@ -71,7 +71,7 @@ export default function PersonDrawer({
   };
 
   return (
-    <aside className="absolute right-0 top-0 z-40 flex h-full w-full max-w-md flex-col border-l border-white/10 bg-[#080d1a]/94 shadow-2xl backdrop-blur-2xl">
+    <aside className="glass-panel fixed bottom-0 left-0 right-0 z-40 flex max-h-[62vh] w-full flex-col rounded-t-3xl bg-[#080d1a]/95 shadow-2xl md:bottom-20 md:left-auto md:right-4 md:top-20 md:max-h-none md:w-[372px] md:rounded-2xl">
       {/* Header */}
       <div className="flex items-start justify-between gap-3 border-b border-white/10 p-5">
         <div className="min-w-0">
@@ -119,7 +119,11 @@ export default function PersonDrawer({
               {person.reignYears
                 ? person.reignYears
                 : person.birthYearApprox
-                  ? `${person.birthYearApprox}${person.deathYearApprox ? `–${person.deathYearApprox}` : '–одоо'}`
+                  ? person.deathYearApprox
+                    ? `${person.birthYearApprox}–${person.deathYearApprox}`
+                    : person.status === 'ALIVE'
+                      ? `${person.birthYearApprox}–одоо`
+                      : `~${person.birthYearApprox} он`
                   : 'Тодорхойгүй'}
             </p>
           </div>
@@ -160,19 +164,19 @@ export default function PersonDrawer({
               onClick={() => onOpenAddRelative(person.uuid, 'CHILD')}
               className="flex items-center justify-center gap-1.5 rounded-xl bg-altan-500/20 px-3 py-2 text-xs font-semibold text-altan-300 ring-1 ring-altan-400/35 transition hover:bg-altan-500/30"
             >
-              <UserPlus className="h-3.5 w-3.5" /> + Хүүхэд нэмэх
+              <UserPlus className="h-3.5 w-3.5" /> Хүүхэд нэмэх
             </button>
             <button
               onClick={() => onOpenAddRelative(person.uuid, 'PARENT')}
               className="flex items-center justify-center gap-1.5 rounded-xl bg-white/5 px-3 py-2 text-xs font-medium text-slate-200 ring-1 ring-white/10 transition hover:bg-white/10"
             >
-              <Plus className="h-3.5 w-3.5" /> + Эцэг/эх нэмэх
+              <Plus className="h-3.5 w-3.5" /> Эцэг/эх нэмэх
             </button>
             <button
               onClick={() => onOpenAddRelative(person.uuid, 'SPOUSE')}
               className="flex items-center justify-center gap-1.5 rounded-xl bg-white/5 px-3 py-2 text-xs font-medium text-pink-200 ring-1 ring-pink-400/20 transition hover:bg-pink-500/15"
             >
-              <Heart className="h-3.5 w-3.5" /> + Хань нэмэх
+              <Heart className="h-3.5 w-3.5" /> Хань нэмэх
             </button>
             <button
               onClick={() => onOpenMerge(person.uuid)}

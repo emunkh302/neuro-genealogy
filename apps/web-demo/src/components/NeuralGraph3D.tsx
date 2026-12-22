@@ -91,7 +91,11 @@ function createNodeCardTexture(person: MasterPerson, isSelected: boolean, isHigh
   const years = person.reignYears
     ? `Хаанчлал: ${person.reignYears}`
     : person.birthYearApprox
-      ? `${person.birthYearApprox}${person.deathYearApprox ? `–${person.deathYearApprox}` : '–одоо'}`
+      ? person.deathYearApprox
+        ? `${person.birthYearApprox}–${person.deathYearApprox}`
+        : person.status === 'ALIVE'
+          ? `${person.birthYearApprox}–одоо`
+          : `~${person.birthYearApprox} он`
       : `${person.generationIndex}-р үе`;
 
   // Rounded dark glass card
@@ -248,7 +252,7 @@ export default function NeuralGraph3D({
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
     const camera = new THREE.PerspectiveCamera(48, width / height, 0.5, 1000);
-    camera.position.set(38, 22, 165);
+    camera.position.set(36, 18, 178);
     cameraRef.current = camera;
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
@@ -382,11 +386,13 @@ export default function NeuralGraph3D({
         map: cardTex,
         transparent: true,
         depthWrite: false,
+        depthTest: !(isSelected || isHighlight),
       });
       disposables.push(cardMat);
       const card = new THREE.Sprite(cardMat);
-      card.position.set(pos.x, pos.y + baseRadius + 2.55, pos.z);
+      card.position.set(pos.x, pos.y + baseRadius + 3.0, pos.z);
       card.scale.set(13.2, 3.8, 1);
+      card.renderOrder = isSelected || isHighlight ? 20 : 5;
       scene.add(card);
       cardSprites.push({
         sprite: card,
@@ -639,7 +645,7 @@ export default function NeuralGraph3D({
       )}
 
       {/* Bottom Floating Quick Camera Presets */}
-      <div className="pointer-events-none absolute bottom-5 left-1/2 z-20 flex -translate-x-1/2 flex-wrap items-center justify-center gap-1.5 rounded-2xl glass-panel px-2.5 py-1.5">
+      <div className="pointer-events-none absolute bottom-4 left-1/2 z-20 hidden -translate-x-1/2 items-center justify-center gap-1 rounded-2xl glass-panel px-2 py-1.5 sm:flex">
         {[
           { id: 'borte-chino', label: 'Бөртэ Чоно' },
           { id: 'chinggis', label: 'Чингис хаан' },

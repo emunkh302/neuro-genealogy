@@ -102,6 +102,13 @@ export default function App() {
     return findKinshipPath(state, kinA, kinB, 9);
   }, [state, kinA, kinB, kinshipActive, activePanel]);
 
+  // Auto-fly camera to common ancestor when Kinship Check highlights a path
+  useEffect(() => {
+    if ((kinshipActive || activePanel === 'KINSHIP') && kinshipResult?.commonAncestorId) {
+      setFocusRequest({ id: kinshipResult.commonAncestorId, nonce: Date.now() });
+    }
+  }, [kinshipActive, activePanel, kinshipResult?.commonAncestorId]);
+
   const selectAndFocus = (id: string) => {
     setSelectedId(id);
     setFocusRequest({ id, nonce: Date.now() });
@@ -728,8 +735,8 @@ export default function App() {
         />
       )}
 
-      {/* ---- Live Subtle Legend (Top-Left below header) ---- */}
-      {activePanel === 'NONE' && (
+      {/* ---- Live Subtle Legend (Top-Left below header, 3D view only) ---- */}
+      {activePanel === 'NONE' && viewMode === '3D' && (
         <div className="pointer-events-none absolute left-20 top-20 z-10 hidden items-center gap-3 rounded-xl bg-black/30 px-3 py-1.5 text-[10px] text-slate-300 backdrop-blur-md lg:flex">
           <Activity className="h-3 w-3 text-altan-400" />
           {Object.entries(ERA_META).map(([k, v]) => (
