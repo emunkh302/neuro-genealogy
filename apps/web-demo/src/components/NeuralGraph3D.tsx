@@ -5,7 +5,7 @@ import { ERA_META, type GenealogyGraphState, type MasterPerson } from '../types/
 import { getDisplayName, getPrimaryClaim } from '../lib/graphEngine';
 import { Compass, Focus, Layers, Minus, Plus, RotateCcw } from 'lucide-react';
 
-export type LodMode = 'MACRO' | 'MESO' | 'MICRO';
+export type LodMode = 'STARS' | 'NAMES' | 'DETAILS' | 'CARDS';
 
 interface NeuralGraph3DProps {
   state: GenealogyGraphState;
@@ -19,31 +19,55 @@ interface NeuralGraph3DProps {
 }
 
 const LOD_LABEL: Record<LodMode, { title: string; subtitle: string; color: string }> = {
-  MACRO: {
-    title: 'MACRO',
-    subtitle: 'Овгийн мананцар',
-    color: 'text-purple-300 border-purple-400/30 bg-purple-500/10',
+  STARS: {
+    title: 'ОДОН ОРОН',
+    subtitle: 'Алсын оддын сүлжээ',
+    color: 'text-indigo-200 border-indigo-400/25 bg-indigo-500/10',
   },
-  MESO: {
-    title: 'MESO',
-    subtitle: 'Нейрон салаа ба холбоос',
-    color: 'text-sky-300 border-sky-400/30 bg-sky-500/10',
+  NAMES: {
+    title: 'НЭР',
+    subtitle: 'Хүрээгүй одны нэрс',
+    color: 'text-sky-200 border-sky-400/25 bg-sky-500/10',
   },
-  MICRO: {
-    title: 'MICRO',
-    subtitle: 'Нарийвчилсан карт',
-    color: 'text-altan-300 border-altan-400/40 bg-altan-500/10',
+  DETAILS: {
+    title: 'ДЭЛГЭРЭНГҮЙ',
+    subtitle: 'Хүрээгүй он цаг, овог',
+    color: 'text-cyan-200 border-cyan-400/30 bg-cyan-500/10',
+  },
+  CARDS: {
+    title: 'ТУНГАЛАГ КАРТ',
+    subtitle: 'Ихэсгэсэн гэрэлт хүрээ',
+    color: 'text-altan-200 border-altan-400/35 bg-altan-500/10',
   },
 };
 
-// Compute deterministic, visually legible 3D coordinates for every person in the graph
+// Authentic physiological double-beat heartbeat ("lub-dub") returning 0..1 intensity
+function heartbeatWave(timeSec: number, phaseOffset: number): number {
+  const period = 1.35; // calm resting pulse (~45-50 slow visual beats feel serene & unmistakable)
+  const u = ((timeSec + phaseOffset) % period) / period;
+  // First beat ("lub") around u=0.10, second beat ("dub") around u=0.26
+  const lub = Math.exp(-Math.pow((u - 0.11) / 0.042, 2));
+  const dub = 0.68 * Math.exp(-Math.pow((u - 0.25) / 0.036, 2));
+  return Math.min(1, lub + dub);
+}
+
+function formatPersonYears(person: MasterPerson): string {
+  if (person.reignYears) return person.reignYears;
+  if (person.birthYearApprox) {
+    if (person.deathYearApprox) return `${person.birthYearApprox}–${person.deathYearApprox}`;
+    if (person.status === 'ALIVE') return `${person.birthYearApprox}–одоо`;
+    return `~${person.birthYearApprox} он`;
+  }
+  return `${person.generationIndex}-р үе`;
+}
+
+// Spread neurons far apart in deep 3D space so they read like distant stars in a vast constellation
 function computePositions(state: GenealogyGraphState): Map<string, THREE.Vector3> {
   const pos = new Map<string, THREE.Vector3>();
-  const genSpacingY = 3.1;
+  const genSpacingY = 6.2; // Generous celestial vertical spacing
   const maxGen = Math.max(52, ...state.persons.map((p) => p.generationIndex));
   const midGen = maxGen / 2;
 
-  // Group nodes without explicit lane hints by generation to avoid overlaps
   const autoByGen = new Map<number, MasterPerson[]>();
   for (const p of state.persons) {
     if (p.laneX === undefined && p.laneZ === undefined) {
@@ -55,103 +79,246 @@ function computePositions(state: GenealogyGraphState): Map<string, THREE.Vector3
 
   for (const p of state.persons) {
     const y = (midGen - p.generationIndex) * genSpacingY;
-    // Gentle celestial helix curve along main Golden Lineage spine
-    const t = p.generationIndex * 0.14;
-    const spineX = Math.sin(t) * 6.5;
-    const spineZ = Math.cos(t) * 5.2;
+    const t = p.generationIndex * 0.19;
+    const spineX = Math.sin(t) * 22;
+    const spineZ = Math.cos(t) * 18;
 
-    let offsetX = (p.laneX ?? 0) * 3.8;
-    let offsetZ = (p.laneZ ?? 0) * 3.8;
+    let offsetX = (p.laneX ?? 0) * 12.5;
+    let offsetZ = (p.laneZ ?? 0) * 12.5;
 
     if (p.laneX === undefined && p.laneZ === undefined) {
       const siblings = autoByGen.get(p.generationIndex) ?? [p];
       const idx = siblings.indexOf(p);
       const count = siblings.length;
       if (count > 1) {
-        offsetX = (idx - (count - 1) / 2) * 8.5;
-        offsetZ = ((idx % 2) * 2 - 1) * 2.5;
+        offsetX = (idx - (count - 1) / 2) * 24;
+        offsetZ = ((idx % 2) * 2 - 1) * 9;
       }
     }
 
-    pos.set(p.uuid, new THREE.Vector3(spineX + offsetX, y, spineZ + offsetZ));
+    // Subtle organic starfield scatter so lines never feel rigidly robotic
+    const seed = p.uuid.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+    const jitterX = Math.sin(seed * 1.37) * 5.2;
+    const jitterY = Math.cos(seed * 2.13) * 1.4;
+    const jitterZ = Math.sin(seed * 0.91) * 5.6;
+
+    pos.set(p.uuid, new THREE.Vector3(spineX + offsetX + jitterX, y + jitterY, spineZ + offsetZ + jitterZ));
   }
 
   return pos;
 }
 
-// High-DPI canvas texture for floating Mongolian label cards in 3D space
-function createNodeCardTexture(person: MasterPerson, isSelected: boolean, isHighlighted: boolean): THREE.CanvasTexture {
+// Pure ethereal starlight sprite texture (zero physical/solid sphere look!)
+function createStarSpriteTexture(hexColor: string, isLiving: boolean): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const c = size / 2;
+
+  // Ultra-soft outer starlight bloom
+  const bloom = ctx.createRadialGradient(c, c, 0, c, c, c * 0.95);
+  bloom.addColorStop(0, 'rgba(255,255,255,1)');
+  bloom.addColorStop(0.055, 'rgba(255,255,255,0.95)');
+  bloom.addColorStop(0.14, `${hexColor}CC`);
+  bloom.addColorStop(0.32, `${hexColor}38`);
+  bloom.addColorStop(0.6, `${hexColor}0E`);
+  bloom.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = bloom;
+  ctx.fillRect(0, 0, size, size);
+
+  // Subtle diffraction cross-spikes for true distant-star feeling
+  const spikeLen = isLiving ? c * 0.85 : c * 0.72;
+  const spikeGradH = ctx.createLinearGradient(c - spikeLen, c, c + spikeLen, c);
+  spikeGradH.addColorStop(0, 'rgba(255,255,255,0)');
+  spikeGradH.addColorStop(0.42, `${hexColor}22`);
+  spikeGradH.addColorStop(0.5, 'rgba(255,255,255,0.75)');
+  spikeGradH.addColorStop(0.58, `${hexColor}22`);
+  spikeGradH.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = spikeGradH;
+  ctx.fillRect(c - spikeLen, c - 1.3, spikeLen * 2, 2.6);
+
+  const spikeGradV = ctx.createLinearGradient(c, c - spikeLen, c, c + spikeLen);
+  spikeGradV.addColorStop(0, 'rgba(255,255,255,0)');
+  spikeGradV.addColorStop(0.42, `${hexColor}22`);
+  spikeGradV.addColorStop(0.5, 'rgba(255,255,255,0.75)');
+  spikeGradV.addColorStop(0.58, `${hexColor}22`);
+  spikeGradV.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = spikeGradV;
+  ctx.fillRect(c - 1.3, c - spikeLen, 2.6, spikeLen * 2);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+// Soft expanding pulse ring texture for living people ONLY
+function createPulseRingTexture(hexColor: string): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const c = size / 2;
+
+  ctx.beginPath();
+  ctx.arc(c, c, c * 0.62, 0, Math.PI * 2);
+  ctx.strokeStyle = hexColor;
+  ctx.lineWidth = 3;
+  ctx.shadowColor = hexColor;
+  ctx.shadowBlur = 18;
+  ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+// Tier 1: Frameless floating pointer name ONLY (no card, no border, no background!)
+function createNameOnlyTexture(person: MasterPerson, isSelected: boolean, isHighlighted: boolean): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
-  canvas.height = 148;
+  canvas.height = 96;
+  const ctx = canvas.getContext('2d')!;
+  const name = getDisplayName(person);
+  const label = name.length > 26 ? `${name.slice(0, 25)}…` : name;
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '600 32px Inter, system-ui, sans-serif';
+  ctx.shadowColor = isHighlighted ? 'rgba(56, 189, 248, 0.85)' : isSelected ? 'rgba(248, 227, 163, 0.9)' : 'rgba(2, 6, 16, 0.95)';
+  ctx.shadowBlur = isSelected || isHighlighted ? 18 : 10;
+  ctx.fillStyle = isHighlighted ? '#BAE6FD' : isSelected ? '#FDE68A' : 'rgba(241, 245, 249, 0.92)';
+  ctx.fillText(label, canvas.width / 2, canvas.height / 2);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.minFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+// Tier 2: Frameless detailed text (still NO card frame or box — pure suspended starlight typography!)
+function createDetailTextTexture(person: MasterPerson, isSelected: boolean, isHighlighted: boolean): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 560;
+  canvas.height = 156;
+  const ctx = canvas.getContext('2d')!;
+  const eraColor = ERA_META[person.era]?.color ?? '#E2B24A';
+  const name = getDisplayName(person);
+  const claim = getPrimaryClaim(person);
+  const years = formatPersonYears(person);
+  const livingTag = person.status === 'ALIVE' ? '  •  Амьд (Зүрхний лугшилт)' : '';
+
+  ctx.textAlign = 'center';
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.92)';
+  ctx.shadowBlur = 14;
+
+  // Name
+  ctx.font = '700 32px Inter, system-ui, sans-serif';
+  ctx.fillStyle = isHighlighted ? '#BAE6FD' : isSelected ? '#FDE68A' : '#F8FAFC';
+  ctx.fillText(name.length > 26 ? `${name.slice(0, 25)}…` : name, canvas.width / 2, 46);
+
+  // Subtle glowing hairline divider (not a card box!)
+  const divGrad = ctx.createLinearGradient(150, 72, canvas.width - 150, 72);
+  divGrad.addColorStop(0, 'rgba(255,255,255,0)');
+  divGrad.addColorStop(0.5, isHighlighted ? 'rgba(56,189,248,0.55)' : `${eraColor}88`);
+  divGrad.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = divGrad;
+  ctx.fillRect(150, 70, canvas.width - 300, 1.5);
+
+  // Generation & years
+  ctx.font = '500 21px Inter, system-ui, sans-serif';
+  ctx.fillStyle = 'rgba(226, 232, 240, 0.88)';
+  ctx.fillText(`${person.generationIndex}-р үе  •  ${years}`, canvas.width / 2, 102);
+
+  // Clan & status
+  ctx.font = '500 18px Inter, system-ui, sans-serif';
+  ctx.fillStyle = person.status === 'ALIVE' ? 'rgba(110, 231, 183, 0.92)' : `${eraColor}DD`;
+  const extra = person.claims.length > 1 ? ` • ${person.claims.length} хувилбар` : '';
+  ctx.fillText(`${claim?.clanName ?? 'Боржигон'}${extra}${livingTag}`, canvas.width / 2, 132);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.minFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+// Tier 3 (Max Zoom): Ultra-clear transparent card with very faint, barely noticeable glowing edge
+function createClearGlassCardTexture(person: MasterPerson, isSelected: boolean, isHighlighted: boolean): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 580;
+  canvas.height = 178;
   const ctx = canvas.getContext('2d')!;
 
   const eraColor = ERA_META[person.era]?.color ?? '#E2B24A';
   const name = getDisplayName(person);
   const claim = getPrimaryClaim(person);
-  const years = person.reignYears
-    ? `Хаанчлал: ${person.reignYears}`
-    : person.birthYearApprox
-      ? person.deathYearApprox
-        ? `${person.birthYearApprox}–${person.deathYearApprox}`
-        : person.status === 'ALIVE'
-          ? `${person.birthYearApprox}–одоо`
-          : `~${person.birthYearApprox} он`
-      : `${person.generationIndex}-р үе`;
+  const years = formatPersonYears(person);
+  const borderColor = isHighlighted ? '#38BDF8' : isSelected ? '#F8E3A3' : eraColor;
 
-  // Rounded dark glass card
-  const r = 24;
+  // Very clear, barely tinted background so deep stars & filaments shine right behind it
   ctx.beginPath();
-  ctx.roundRect(10, 10, canvas.width - 20, canvas.height - 20, r);
-  ctx.fillStyle = isHighlighted
-    ? 'rgba(10, 32, 48, 0.94)'
-    : isSelected
-      ? 'rgba(38, 28, 12, 0.96)'
-      : 'rgba(9, 14, 26, 0.86)';
+  ctx.roundRect(18, 18, canvas.width - 36, canvas.height - 36, 20);
+  ctx.fillStyle = 'rgba(5, 9, 18, 0.16)';
   ctx.fill();
 
-  ctx.lineWidth = isSelected || isHighlighted ? 4.5 : 2.2;
-  ctx.strokeStyle = isHighlighted ? '#38BDF8' : isSelected ? '#F8E3A3' : `${eraColor}99`;
+  // Soft, barely noticeable outer edge glow
+  ctx.save();
+  ctx.strokeStyle = isSelected || isHighlighted ? `${borderColor}66` : `${borderColor}2C`;
+  ctx.lineWidth = isSelected || isHighlighted ? 1.8 : 1.1;
+  ctx.shadowColor = borderColor;
+  ctx.shadowBlur = isSelected || isHighlighted ? 14 : 9;
+  ctx.stroke();
+  ctx.restore();
+
+  // Crisp subtle inner edge line
+  ctx.beginPath();
+  ctx.roundRect(18, 18, canvas.width - 36, canvas.height - 36, 20);
+  ctx.strokeStyle = isSelected || isHighlighted ? `${borderColor}55` : 'rgba(255, 255, 255, 0.12)';
+  ctx.lineWidth = 1;
   ctx.stroke();
 
-  // Left glowing accent pill
-  ctx.beginPath();
-  ctx.roundRect(24, 28, 8, canvas.height - 56, 4);
-  ctx.fillStyle = isHighlighted ? '#38BDF8' : eraColor;
-  ctx.fill();
+  // Text content with delicate legibility shadow
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
+  ctx.shadowBlur = 10;
 
   // Name
   ctx.fillStyle = '#F8FAFC';
-  ctx.font = '700 34px Inter, system-ui, sans-serif';
-  const truncatedName = name.length > 22 ? `${name.slice(0, 21)}…` : name;
-  ctx.fillText(truncatedName, 50, 66);
+  ctx.font = '700 31px Inter, system-ui, sans-serif';
+  ctx.fillText(name.length > 24 ? `${name.slice(0, 23)}…` : name, 42, 66);
 
-  // Era / Years subtitle
-  ctx.fillStyle = isSelected ? '#F8E3A3' : '#CBD5E1';
-  ctx.font = '500 22px Inter, system-ui, sans-serif';
-  ctx.fillText(`${person.generationIndex}-р үе  •  ${years}`, 50, 102);
+  // Title if present
+  if (claim?.title) {
+    ctx.fillStyle = `${borderColor}CC`;
+    ctx.font = '500 18px Inter, system-ui, sans-serif';
+    const t = claim.title.length > 42 ? `${claim.title.slice(0, 41)}…` : claim.title;
+    ctx.fillText(t, 42, 96);
+  }
 
-  // Clan / Variant badge
-  const extraVariants = person.claims.length > 1 ? ` (${person.claims.length} хувилбар)` : '';
-  ctx.fillStyle = `${eraColor}`;
-  ctx.font = '600 18px Inter, system-ui, sans-serif';
-  ctx.fillText(`${claim?.clanName ?? 'Боржигон'}${extraVariants}`, 50, 128);
+  // Era / Years line
+  ctx.fillStyle = 'rgba(226, 232, 240, 0.88)';
+  ctx.font = '500 19px Inter, system-ui, sans-serif';
+  ctx.fillText(`${person.generationIndex}-р үе  •  ${years}  •  ${claim?.clanName ?? 'Боржигон'}`, 42, 128);
 
-  // Gold verification seal indicator on right
+  // Status indicator (living emerald heartbeat dot vs serene eternal ancestor)
+  const isLiving = person.status === 'ALIVE';
+  ctx.fillStyle = isLiving ? 'rgba(110, 231, 183, 0.92)' : 'rgba(148, 163, 184, 0.72)';
+  ctx.font = '500 15px Inter, system-ui, sans-serif';
+  const statusText = isLiving
+    ? '● Амьд • Зүрхний лугшилт идэвхтэй'
+    : person.isRootPublic
+      ? '✦ Түүхэн өв • Мөнхийн од'
+      : '· Өнгөрсөн • Тайван од';
+  ctx.fillText(statusText, 42, 150);
+
+  // Small minimal verification glyph
   if (person.isRootPublic || person.danVerifiedMock) {
-    ctx.beginPath();
-    ctx.arc(canvas.width - 52, 58, 17, 0, Math.PI * 2);
-    ctx.fillStyle = person.isRootPublic ? 'rgba(226, 178, 74, 0.24)' : 'rgba(52, 211, 153, 0.24)';
-    ctx.fill();
-    ctx.lineWidth = 2.5;
-    ctx.strokeStyle = person.isRootPublic ? '#F0CB72' : '#34D399';
-    ctx.stroke();
-
-    ctx.fillStyle = person.isRootPublic ? '#F8E3A3' : '#6EE7B7';
-    ctx.font = '700 20px Inter, system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('✓', canvas.width - 52, 65);
-    ctx.textAlign = 'start';
+    ctx.textAlign = 'right';
+    ctx.fillStyle = person.isRootPublic ? 'rgba(248, 227, 163, 0.85)' : 'rgba(110, 231, 183, 0.9)';
+    ctx.font = '600 16px Inter, system-ui, sans-serif';
+    ctx.fillText(person.isRootPublic ? '✦' : '✓', canvas.width - 40, 62);
+    ctx.textAlign = 'left';
   }
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -160,22 +327,45 @@ function createNodeCardTexture(person: MasterPerson, isSelected: boolean, isHigh
   return tex;
 }
 
-function createGlowSpriteTexture(hexColor: string): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 128;
-  const ctx = canvas.getContext('2d')!;
-  const grad = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
-  grad.addColorStop(0, '#FFFFFF');
-  grad.addColorStop(0.22, hexColor);
-  grad.addColorStop(0.55, `${hexColor}44`);
-  grad.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 128, 128);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.needsUpdate = true;
-  return tex;
-}
+// Custom GLSL Shader for ultra-thin, living, pulsing electric filament wires!
+const ELECTRIC_VERTEX_SHADER = `
+  attribute float aProgress;
+  varying float vProgress;
+  void main() {
+    vProgress = aProgress;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const ELECTRIC_FRAGMENT_SHADER = `
+  uniform float uTime;
+  uniform float uSpeed;
+  uniform float uPhase;
+  uniform float uBaseOpacity;
+  uniform vec3 uColor;
+  uniform vec3 uPulseColor;
+  varying float vProgress;
+
+  void main() {
+    // Traveling electric plasma wave moving parent -> child along the filament
+    float wave1 = fract(vProgress * 1.0 - uTime * uSpeed + uPhase);
+    float pulse1 = exp(-pow((wave1 - 0.5) / 0.085, 2.0));
+
+    // Secondary delicate shimmer flicker so the wire feels truly alive
+    float wave2 = fract(vProgress * 2.0 - uTime * (uSpeed * 1.45) + uPhase * 2.3);
+    float pulse2 = 0.55 * exp(-pow((wave2 - 0.5) / 0.06, 2.0));
+
+    float breathe = 0.72 + 0.28 * sin(uTime * 1.9 + uPhase * 6.2831 + vProgress * 5.0);
+    float intensity = clamp(pulse1 + pulse2, 0.0, 1.0);
+
+    vec3 finalColor = mix(uColor, uPulseColor, intensity * 0.92);
+    float alpha = uBaseOpacity * breathe + intensity * (uBaseOpacity * 2.4 + 0.14);
+
+    // Gentle fade near exact endpoints so wires dissolve effortlessly into star halos
+    float edgeFade = smoothstep(0.0, 0.06, vProgress) * smoothstep(1.0, 0.94, vProgress);
+    gl_FragColor = vec4(finalColor, clamp(alpha * edgeFade, 0.0, 0.95));
+  }
+`;
 
 export default function NeuralGraph3D({
   state,
@@ -188,7 +378,7 @@ export default function NeuralGraph3D({
   onLodChange,
 }: NeuralGraph3DProps) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const [lod, setLod] = useState<LodMode>('MESO');
+  const [lod, setLod] = useState<LodMode>('NAMES');
   const [hoverInfo, setHoverInfo] = useState<{ person: MasterPerson; x: number; y: number } | null>(null);
 
   const controlsRef = useRef<OrbitControls | null>(null);
@@ -206,20 +396,19 @@ export default function NeuralGraph3D({
   const highlightPersonSet = useMemo(() => new Set(highlightPersonIds), [highlightPersonIds]);
   const highlightFactSet = useMemo(() => new Set(highlightFactIds), [highlightFactIds]);
 
-  // Smooth camera preset fly helper
-  const flyToNode = (id: string, distance = 36) => {
+  const flyToNode = (id: string, distance = 58) => {
     const p = positionsRef.current.get(id);
     if (!p) return;
     flyTargetRef.current = {
       lookAt: p.clone(),
-      pos: new THREE.Vector3(p.x + distance * 0.45, p.y + distance * 0.22, p.z + distance),
+      pos: new THREE.Vector3(p.x + distance * 0.35, p.y + distance * 0.16, p.z + distance),
     };
   };
 
   const resetCamera = () => {
     flyTargetRef.current = {
-      lookAt: new THREE.Vector3(0, 4, 0),
-      pos: new THREE.Vector3(38, 22, 165),
+      lookAt: new THREE.Vector3(0, 6, 0),
+      pos: new THREE.Vector3(64, 34, 295),
     };
   };
 
@@ -229,7 +418,7 @@ export default function NeuralGraph3D({
     if (!cam || !ctrl) return;
     const dir = cam.position.clone().sub(ctrl.target);
     dir.multiplyScalar(factor);
-    const len = Math.max(18, Math.min(340, dir.length()));
+    const len = Math.max(22, Math.min(620, dir.length()));
     dir.setLength(len);
     flyTargetRef.current = {
       lookAt: ctrl.target.clone(),
@@ -239,7 +428,8 @@ export default function NeuralGraph3D({
 
   useEffect(() => {
     if (focusRequest) {
-      flyToNode(focusRequest.id, focusRequest.distance ?? 34);
+      // Scale incoming tour/focus distances smoothly for the expanded starfield cosmos
+      flyToNode(focusRequest.id, Math.max(46, (focusRequest.distance ?? 34) * 1.65));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusRequest?.nonce, focusRequest?.id, focusRequest?.distance]);
@@ -249,90 +439,118 @@ export default function NeuralGraph3D({
     if (!container) return;
 
     const scene = new THREE.Scene();
-    scene.fog = new THREE.FogExp2(0x050810, 0.0028);
+    scene.fog = new THREE.FogExp2(0x03060f, 0.00145);
 
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
-    const camera = new THREE.PerspectiveCamera(48, width / height, 0.5, 1000);
-    camera.position.set(36, 18, 178);
+    const camera = new THREE.PerspectiveCamera(46, width / height, 0.5, 1800);
+    camera.position.set(64, 34, 295);
     cameraRef.current = camera;
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      alpha: true,
+      powerPreference: 'high-performance',
+    });
     renderer.setSize(width, height);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.setClearColor(0x050810, 1);
+    renderer.setClearColor(0x03060f, 1);
     container.appendChild(renderer.domElement);
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
-    controls.dampingFactor = 0.06;
-    controls.minDistance = 16;
-    controls.maxDistance = 360;
-    controls.target.set(0, 4, 0);
+    controls.dampingFactor = 0.055;
+    controls.minDistance = 20;
+    controls.maxDistance = 640;
+    controls.target.set(0, 6, 0);
     controlsRef.current = controls;
 
-    // Cancel automatic fly when user drags manually
     const cancelFly = () => {
       flyTargetRef.current = null;
     };
     controls.addEventListener('start', cancelFly);
 
-    // ---- Lighting ----
-    scene.add(new THREE.AmbientLight(0xdbeafe, 0.7));
-    const goldLight = new THREE.PointLight(0xf0cb72, 1.8, 260);
-    goldLight.position.set(20, 45, 50);
-    scene.add(goldLight);
-    const skyLight = new THREE.PointLight(0x38bdf8, 1.4, 260);
-    skyLight.position.set(-40, -25, 45);
-    scene.add(skyLight);
-
-    // ---- Background Cosmic Starfield ----
-    const starCount = 1100;
+    // ---- Deep Background Cosmic Starfield ----
+    const starCount = 2400;
     const starGeo = new THREE.BufferGeometry();
     const starPos = new Float32Array(starCount * 3);
     const starColors = new Float32Array(starCount * 3);
-    const palette = [new THREE.Color('#F8E3A3'), new THREE.Color('#93C5FD'), new THREE.Color('#E2E8F0'), new THREE.Color('#C4B5FD')];
+    const palette = [
+      new THREE.Color('#F8E3A3'),
+      new THREE.Color('#93C5FD'),
+      new THREE.Color('#E2E8F0'),
+      new THREE.Color('#C4B5FD'),
+      new THREE.Color('#67E8F9'),
+    ];
     for (let i = 0; i < starCount; i++) {
-      const r = 160 + Math.random() * 260;
+      const r = 240 + Math.random() * 640;
       const theta = Math.random() * Math.PI * 2;
       const phi = Math.acos(2 * Math.random() - 1);
       starPos[i * 3] = r * Math.sin(phi) * Math.cos(theta);
       starPos[i * 3 + 1] = r * Math.cos(phi);
       starPos[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
       const col = palette[i % palette.length];
-      starColors[i * 3] = col.r;
-      starColors[i * 3 + 1] = col.g;
-      starColors[i * 3 + 2] = col.b;
+      const dim = 0.4 + Math.random() * 0.6;
+      starColors[i * 3] = col.r * dim;
+      starColors[i * 3 + 1] = col.g * dim;
+      starColors[i * 3 + 2] = col.b * dim;
     }
     starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
     starGeo.setAttribute('color', new THREE.BufferAttribute(starColors, 3));
     const starMat = new THREE.PointsMaterial({
-      size: 1.45,
+      size: 1.35,
       vertexColors: true,
       transparent: true,
-      opacity: 0.65,
+      opacity: 0.72,
       depthWrite: false,
     });
-    const stars = new THREE.Points(starGeo, starMat);
-    scene.add(stars);
+    const bgStars = new THREE.Points(starGeo, starMat);
+    scene.add(bgStars);
 
-    // ---- Shared Glow Sprite Textures ----
-    const glowTexCache = new Map<string, THREE.CanvasTexture>();
-    const getGlowTex = (hex: string) => {
-      if (!glowTexCache.has(hex)) {
-        glowTexCache.set(hex, createGlowSpriteTexture(hex));
+    // ---- Shared caches & cleanup ----
+    const disposables: { dispose: () => void }[] = [];
+    const starTexCache = new Map<string, THREE.CanvasTexture>();
+    const pulseRingTexCache = new Map<string, THREE.CanvasTexture>();
+
+    const getStarTex = (hex: string, isLiving: boolean) => {
+      const key = `${hex}-${isLiving ? 'L' : 'D'}`;
+      if (!starTexCache.has(key)) {
+        starTexCache.set(key, createStarSpriteTexture(hex, isLiving));
       }
-      return glowTexCache.get(hex)!;
+      return starTexCache.get(key)!;
     };
 
-    // ---- Nodes (Spheres + Glow Halos + Floating Label Sprites) ----
-    const nodeMeshes: THREE.Mesh[] = [];
-    const cardSprites: { sprite: THREE.Sprite; uuid: string; isImportant: boolean }[] = [];
-    const haloSprites: { sprite: THREE.Sprite; baseScale: number; phase: number }[] = [];
-    const disposables: { dispose: () => void }[] = [];
+    const getPulseRingTex = (hex: string) => {
+      if (!pulseRingTexCache.has(hex)) {
+        pulseRingTexCache.set(hex, createPulseRingTexture(hex));
+      }
+      return pulseRingTexCache.get(hex)!;
+    };
 
-    const sphereGeo = new THREE.SphereGeometry(1, 24, 24);
-    disposables.push(sphereGeo);
+    // ---- Neurons: Pure Non-Physical Starlight Points + Living Heartbeat Rings ----
+    const hitMeshes: THREE.Mesh[] = [];
+    const hitGeo = new THREE.SphereGeometry(3.2, 8, 8);
+    const hitMat = new THREE.MeshBasicMaterial({ visible: false });
+    disposables.push(hitGeo, hitMat);
+
+    interface StarEntry {
+      star: THREE.Sprite;
+      ring?: THREE.Sprite;
+      baseScale: number;
+      baseOpacity: number;
+      isLiving: boolean;
+      phase: number;
+    }
+    const starsList: StarEntry[] = [];
+
+    interface LabelTierGroup {
+      nameSprite: THREE.Sprite;
+      detailSprite: THREE.Sprite;
+      cardSprite: THREE.Sprite;
+      isImportant: boolean;
+      isSelected: boolean;
+    }
+    const labelGroups: LabelTierGroup[] = [];
 
     for (const p of state.persons) {
       const pos = positions.get(p.uuid);
@@ -340,110 +558,137 @@ export default function NeuralGraph3D({
 
       const isSelected = p.uuid === selectedId;
       const isHighlight = highlightPersonSet.has(p.uuid);
-      const isIconic = ['borte-chino', 'gua-maral', 'chinggis', 'kublai', 'dayan-khan', 'ligden-khan', 'demo-dorj-1890', 'demo-temuulen-1988'].includes(p.uuid);
+      const isLiving = p.status === 'ALIVE';
+      const isIconic = [
+        'borte-chino',
+        'gua-maral',
+        'chinggis',
+        'kublai',
+        'dayan-khan',
+        'ligden-khan',
+        'demo-dorj-1890',
+        'demo-temuulen-1988',
+      ].includes(p.uuid);
       const hasDispute = p.claims.length > 1;
+
       const eraHex = isHighlight
         ? '#38BDF8'
         : hasDispute
           ? '#FB7185'
-          : ERA_META[p.era]?.color ?? '#E2B24A';
+          : isLiving
+            ? '#34D399'
+            : ERA_META[p.era]?.color ?? '#E2B24A';
 
-      const baseRadius = isSelected ? 2.1 : isIconic ? 1.75 : p.reignYears ? 1.45 : 1.05;
-      const mat = new THREE.MeshStandardMaterial({
-        color: new THREE.Color(eraHex),
-        emissive: new THREE.Color(eraHex),
-        emissiveIntensity: isSelected || isHighlight ? 1.5 : isIconic ? 1.05 : 0.65,
-        roughness: 0.2,
-        metalness: 0.65,
-      });
-      disposables.push(mat);
+      // Invisible raycast picker for smooth click/hover without physical appearance
+      const picker = new THREE.Mesh(hitGeo, hitMat);
+      picker.position.copy(pos);
+      picker.userData = { person: p };
+      scene.add(picker);
+      hitMeshes.push(picker);
 
-      const mesh = new THREE.Mesh(sphereGeo, mat);
-      mesh.position.copy(pos);
-      mesh.scale.setScalar(baseRadius);
-      mesh.userData = { person: p };
-      scene.add(mesh);
-      nodeMeshes.push(mesh);
-
-      // Bioluminescent Halo Sprite
-      const haloMat = new THREE.SpriteMaterial({
-        map: getGlowTex(eraHex),
+      // Pure additive Starlight Sprite (NO solid sphere!)
+      const starMatNode = new THREE.SpriteMaterial({
+        map: getStarTex(eraHex, isLiving),
         transparent: true,
-        opacity: isSelected || isHighlight ? 0.92 : isIconic ? 0.72 : 0.48,
+        opacity: isSelected || isHighlight ? 1.0 : isIconic ? 0.94 : 0.78,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });
-      disposables.push(haloMat);
-      const halo = new THREE.Sprite(haloMat);
-      halo.position.copy(pos);
-      const haloScale = baseRadius * (isSelected || isHighlight ? 6.2 : 4.6);
-      halo.scale.set(haloScale, haloScale, 1);
-      scene.add(halo);
-      haloSprites.push({ sprite: halo, baseScale: haloScale, phase: p.generationIndex * 0.6 });
+      disposables.push(starMatNode);
+      const star = new THREE.Sprite(starMatNode);
+      star.position.copy(pos);
 
-      // Crisp 3D Label Card Sprite (visible on Meso for iconic / selected, Micro for all!)
-      const cardTex = createNodeCardTexture(p, isSelected, isHighlight);
-      disposables.push(cardTex);
-      const cardMat = new THREE.SpriteMaterial({
-        map: cardTex,
-        transparent: true,
-        depthWrite: false,
-        depthTest: !(isSelected || isHighlight),
+      const baseScale = isSelected
+        ? 15.5
+        : isHighlight
+          ? 13.5
+          : isIconic
+            ? 12.2
+            : p.reignYears
+              ? 10.2
+              : isLiving
+                ? 9.6
+                : 7.4;
+
+      star.scale.set(baseScale, baseScale, 1);
+      scene.add(star);
+
+      // Living person heartbeat expanding wave ring (ONLY for status === 'ALIVE'!)
+      let ring: THREE.Sprite | undefined;
+      if (isLiving) {
+        const ringMat = new THREE.SpriteMaterial({
+          map: getPulseRingTex('#6EE7B7'),
+          transparent: true,
+          opacity: 0.0,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        disposables.push(ringMat);
+        ring = new THREE.Sprite(ringMat);
+        ring.position.copy(pos);
+        ring.scale.set(baseScale * 0.9, baseScale * 0.9, 1);
+        scene.add(ring);
+      }
+
+      const phaseSeed = (p.uuid.charCodeAt(p.uuid.length - 1) % 13) * 0.27;
+      starsList.push({
+        star,
+        ring,
+        baseScale,
+        baseOpacity: starMatNode.opacity,
+        isLiving,
+        phase: phaseSeed,
       });
-      disposables.push(cardMat);
-      const card = new THREE.Sprite(cardMat);
-      card.position.set(pos.x, pos.y + baseRadius + 3.0, pos.z);
-      card.scale.set(13.2, 3.8, 1);
-      card.renderOrder = isSelected || isHighlight ? 20 : 5;
-      scene.add(card);
-      cardSprites.push({
-        sprite: card,
-        uuid: p.uuid,
-        isImportant: isSelected || isHighlight || isIconic || hasDispute,
+
+      // ---- 3 Progressive Frameless -> Ultra-Clear Card Label Sprites ----
+      const nameTex = createNameOnlyTexture(p, isSelected, isHighlight);
+      const detailTex = createDetailTextTexture(p, isSelected, isHighlight);
+      const cardTex = createClearGlassCardTexture(p, isSelected, isHighlight);
+      disposables.push(nameTex, detailTex, cardTex);
+
+      const nameMat = new THREE.SpriteMaterial({ map: nameTex, transparent: true, depthWrite: false, depthTest: false });
+      const detailMat = new THREE.SpriteMaterial({ map: detailTex, transparent: true, depthWrite: false, depthTest: false });
+      const cardMat = new THREE.SpriteMaterial({ map: cardTex, transparent: true, depthWrite: false, depthTest: false });
+      disposables.push(nameMat, detailMat, cardMat);
+
+      const nameSprite = new THREE.Sprite(nameMat);
+      nameSprite.position.set(pos.x, pos.y + 4.4, pos.z);
+      nameSprite.scale.set(21, 4.0, 1);
+      nameSprite.renderOrder = isSelected || isHighlight ? 22 : 10;
+      nameSprite.visible = false;
+      scene.add(nameSprite);
+
+      const detailSprite = new THREE.Sprite(detailMat);
+      detailSprite.position.set(pos.x, pos.y + 5.6, pos.z);
+      detailSprite.scale.set(23, 6.4, 1);
+      detailSprite.renderOrder = isSelected || isHighlight ? 23 : 11;
+      detailSprite.visible = false;
+      scene.add(detailSprite);
+
+      const cardSprite = new THREE.Sprite(cardMat);
+      cardSprite.position.set(pos.x, pos.y + 6.4, pos.z);
+      cardSprite.scale.set(24.5, 7.5, 1);
+      cardSprite.renderOrder = isSelected || isHighlight ? 25 : 12;
+      cardSprite.visible = false;
+      scene.add(cardSprite);
+
+      labelGroups.push({
+        nameSprite,
+        detailSprite,
+        cardSprite,
+        isImportant: isSelected || isHighlight || isIconic || hasDispute || isLiving,
+        isSelected: isSelected || isHighlight,
       });
     }
 
-    // ---- Celestial Astrolabe Rings at Iconic Era Milestones ----
-    const ringMilestones = [
-      { id: 'borte-chino', radius: 13, color: '#A78BFA', opacity: 0.22 },
-      { id: 'chinggis', radius: 22, color: '#E2B24A', opacity: 0.30 },
-      { id: 'kublai', radius: 17, color: '#F59E0B', opacity: 0.22 },
-      { id: 'dayan-khan', radius: 18, color: '#38BDF8', opacity: 0.25 },
-      { id: 'ligden-khan', radius: 14, color: '#38BDF8', opacity: 0.20 },
-    ];
-    const eraRings: THREE.Mesh[] = [];
-    for (const rm of ringMilestones) {
-      const center = positions.get(rm.id);
-      if (!center) continue;
-      const ringGeo = new THREE.TorusGeometry(rm.radius, 0.085, 10, 96);
-      const ringMat = new THREE.MeshBasicMaterial({
-        color: new THREE.Color(rm.color),
-        transparent: true,
-        opacity: rm.opacity,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      });
-      disposables.push(ringGeo, ringMat);
-      const ring = new THREE.Mesh(ringGeo, ringMat);
-      ring.position.set(center.x, center.y, center.z);
-      ring.rotation.x = Math.PI / 2.08;
-      scene.add(ring);
-      eraRings.push(ring);
-    }
+    // ---- Ultra-Thin Living Electric Synapse Wires (Custom GLSL ShaderMaterial) ----
+    const electricUniformsList: { uTime: { value: number } }[] = [];
+    const sparkMeshes: { mesh: THREE.Mesh; curve: THREE.QuadraticBezierCurve3; t: number; speed: number }[] = [];
+    const sparkGeo = new THREE.SphereGeometry(0.18, 6, 6);
+    disposables.push(sparkGeo);
 
-    // ---- Edges (Real-time Curved Glowing Synapse Tubes + Traveling Impulses) ----
-    interface Impulse {
-      mesh: THREE.Mesh;
-      curve: THREE.QuadraticBezierCurve3;
-      t: number;
-      speed: number;
-    }
-    const impulses: Impulse[] = [];
-    const impulseGeo = new THREE.SphereGeometry(0.32, 12, 12);
-    const tubeMatsToPulse: { mat: THREE.MeshBasicMaterial; baseOpacity: number; phase: number }[] = [];
-    disposables.push(impulseGeo);
-
-    for (const f of state.facts) {
+    for (let i = 0; i < state.facts.length; i++) {
+      const f = state.facts[i];
       if (f.status === 'ARCHIVED') continue;
       const a = positions.get(f.parentId);
       const b = positions.get(f.childId);
@@ -452,74 +697,80 @@ export default function NeuralGraph3D({
       const isHighlight = highlightFactSet.has(f.factId);
       const isDisputed = f.status === 'DISPUTED';
       const isPending = f.status === 'CONSENSUS_PENDING' || f.status === 'PROPOSED';
-      const isMainGolden = f.isLegallyLocked && !isHighlight && !isDisputed;
 
       const mid = a.clone().lerp(b, 0.5);
-      mid.x += (a.x > b.x ? 1 : -1) * 1.15;
-      mid.z += 1.25;
+      const side = (i % 2 === 0 ? 1 : -1) * (3.2 + (i % 3) * 1.4);
+      mid.x += side;
+      mid.z += (i % 2 === 0 ? -1 : 1) * 3.0;
       const curve = new THREE.QuadraticBezierCurve3(a, mid, b);
 
-      const lineColor = isHighlight
+      const segments = 36;
+      const pts = curve.getPoints(segments);
+      const progress = new Float32Array(pts.length);
+      for (let k = 0; k < pts.length; k++) progress[k] = k / segments;
+
+      const lineGeo = new THREE.BufferGeometry().setFromPoints(pts);
+      lineGeo.setAttribute('aProgress', new THREE.BufferAttribute(progress, 1));
+      disposables.push(lineGeo);
+
+      const baseHex = isHighlight
         ? '#38BDF8'
         : isDisputed
           ? '#FB7185'
           : isPending
             ? '#F59E0B'
-            : '#E2B24A';
+            : '#D9AE55';
+      const pulseHex = isHighlight
+        ? '#E0F2FE'
+        : isDisputed
+          ? '#FFE4E6'
+          : '#FFFBEB';
 
-      // Inner crisp glowing TubeGeometry filament
-      const coreRadius = isHighlight ? 0.28 : isDisputed ? 0.20 : isMainGolden ? 0.14 : 0.10;
-      const coreGeo = new THREE.TubeGeometry(curve, 20, coreRadius, 6, false);
-      const coreMat = new THREE.MeshBasicMaterial({
-        color: new THREE.Color(lineColor),
+      const uniforms = {
+        uTime: { value: 0 },
+        uSpeed: { value: isHighlight ? 0.52 : isDisputed ? 0.36 : 0.22 + (i % 5) * 0.035 },
+        uPhase: { value: (i * 0.173) % 1 },
+        uBaseOpacity: { value: isHighlight ? 0.38 : isDisputed ? 0.22 : 0.11 }, // VERY thin & subtle!
+        uColor: { value: new THREE.Color(baseHex) },
+        uPulseColor: { value: new THREE.Color(pulseHex) },
+      };
+      electricUniformsList.push(uniforms);
+
+      const lineMat = new THREE.ShaderMaterial({
+        uniforms,
+        vertexShader: ELECTRIC_VERTEX_SHADER,
+        fragmentShader: ELECTRIC_FRAGMENT_SHADER,
         transparent: true,
-        opacity: isHighlight ? 0.96 : isDisputed ? 0.85 : isMainGolden ? 0.58 : 0.40,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });
-      disposables.push(coreGeo, coreMat);
-      scene.add(new THREE.Mesh(coreGeo, coreMat));
-      tubeMatsToPulse.push({
-        mat: coreMat,
-        baseOpacity: coreMat.opacity,
-        phase: (a.y + b.y) * 0.08,
-      });
+      disposables.push(lineMat);
+      scene.add(new THREE.Line(lineGeo, lineMat));
 
-      // Soft outer halo sheath for highlighted, disputed, and primary Golden Lineage arcs
-      if (isHighlight || isDisputed || isMainGolden) {
-        const sheathGeo = new THREE.TubeGeometry(curve, 16, coreRadius * 2.6, 6, false);
-        const sheathMat = new THREE.MeshBasicMaterial({
-          color: new THREE.Color(lineColor),
+      // Tiny traveling pinpoint electric spark along highlighted, disputed, or living arcs
+      if (isHighlight || isDisputed || i % 2 === 0) {
+        const sMat = new THREE.MeshBasicMaterial({
+          color: new THREE.Color(pulseHex),
           transparent: true,
-          opacity: isHighlight ? 0.28 : isDisputed ? 0.18 : 0.10,
+          opacity: isHighlight ? 0.92 : 0.65,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
         });
-        disposables.push(sheathGeo, sheathMat);
-        scene.add(new THREE.Mesh(sheathGeo, sheathMat));
-      }
-
-      // Add glowing synapse pulse traveling along highlighted, disputed, or golden edges
-      if (isHighlight || isDisputed || Math.random() < 0.55) {
-        const pMat = new THREE.MeshBasicMaterial({
-          color: new THREE.Color(isHighlight ? '#BAE6FD' : isDisputed ? '#FECDD3' : '#FEF3C7'),
-          blending: THREE.AdditiveBlending,
-        });
-        disposables.push(pMat);
-        const pMesh = new THREE.Mesh(impulseGeo, pMat);
-        if (isHighlight) pMesh.scale.setScalar(1.9);
-        else if (isDisputed) pMesh.scale.setScalar(1.3);
-        scene.add(pMesh);
-        impulses.push({
-          mesh: pMesh,
+        disposables.push(sMat);
+        const sMesh = new THREE.Mesh(sparkGeo, sMat);
+        if (isHighlight) sMesh.scale.setScalar(1.8);
+        else sMesh.scale.setScalar(0.85);
+        scene.add(sMesh);
+        sparkMeshes.push({
+          mesh: sMesh,
           curve,
           t: Math.random(),
-          speed: isHighlight ? 0.0095 : 0.0038 + Math.random() * 0.0025,
+          speed: isHighlight ? 0.0085 : 0.003 + Math.random() * 0.0022,
         });
       }
     }
 
-    // ---- Spouse links (subtle double-tinted dotted arcs) ----
+    // ---- Spouse links (ultra-faint whisper filaments) ----
     for (const sp of state.spouses) {
       const a = positions.get(sp.personAId);
       const b = positions.get(sp.personBId);
@@ -527,10 +778,12 @@ export default function NeuralGraph3D({
       const sGeo = new THREE.BufferGeometry().setFromPoints([a, b]);
       const sMat = new THREE.LineDashedMaterial({
         color: 0xf472b6,
-        dashSize: 0.9,
-        gapSize: 0.65,
+        dashSize: 1.4,
+        gapSize: 1.6,
         transparent: true,
-        opacity: 0.55,
+        opacity: 0.22,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
       });
       disposables.push(sGeo, sMat);
       const line = new THREE.Line(sGeo, sMat);
@@ -538,7 +791,7 @@ export default function NeuralGraph3D({
       scene.add(line);
     }
 
-    // ---- Raycasting (Hover & Click) ----
+    // ---- Raycasting (using invisible pickers) ----
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
     let pointerDownPos = { x: 0, y: 0 };
@@ -548,11 +801,8 @@ export default function NeuralGraph3D({
       pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
       pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointer, camera);
-      const hits = raycaster.intersectObjects(nodeMeshes, false);
-      if (hits.length > 0) {
-        return hits[0].object.userData.person as MasterPerson;
-      }
-      return null;
+      const hits = raycaster.intersectObjects(hitMeshes, false);
+      return hits.length > 0 ? (hits[0].object.userData.person as MasterPerson) : null;
     };
 
     const handlePointerMove = (e: PointerEvent) => {
@@ -572,18 +822,15 @@ export default function NeuralGraph3D({
 
     const handlePointerUp = (e: PointerEvent) => {
       const moved = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
-      if (moved > 5) return; // Ignore drags
+      if (moved > 5) return;
       const hit = getHitPerson(e.clientX, e.clientY);
-      if (hit) {
-        onSelectRef.current(hit.uuid);
-      }
+      if (hit) onSelectRef.current(hit.uuid);
     };
 
     renderer.domElement.addEventListener('pointermove', handlePointerMove);
     renderer.domElement.addEventListener('pointerdown', handlePointerDown);
     renderer.domElement.addEventListener('pointerup', handlePointerUp);
 
-    // ---- Resize Observer ----
     const handleResize = () => {
       if (!container) return;
       const w = container.clientWidth;
@@ -596,62 +843,87 @@ export default function NeuralGraph3D({
 
     // ---- Animation Loop ----
     let rafId = 0;
-    let currentLod: LodMode = 'MESO';
+    let currentLod: LodMode = 'NAMES';
     const clock = new THREE.Clock();
 
     const animate = () => {
       rafId = requestAnimationFrame(animate);
       const elapsed = clock.getElapsedTime();
 
-      // Smooth camera fly-to
       if (flyTargetRef.current) {
         camera.position.lerp(flyTargetRef.current.pos, 0.065);
-        controls.target.lerp(flyTargetRef.current.lookAt, 0.08);
-        if (camera.position.distanceTo(flyTargetRef.current.pos) < 0.8) {
+        controls.target.lerp(flyTargetRef.current.lookAt, 0.075);
+        if (camera.position.distanceTo(flyTargetRef.current.pos) < 1.2) {
           flyTargetRef.current = null;
         }
       }
 
       controls.update();
 
-      // Compute camera distance LOD
+      // 4-Tier Zoom Reveal LOD:
+      //   > 330        => STARS   (pure distant constellation, zero text)
+      //   195..330     => NAMES   (frameless pointer names ONLY — no box!)
+      //   95..195      => DETAILS (frameless name + years + clan — still no box!)
+      //   <= 95        => CARDS   (ultra-clear transparent card with faint glowing edge!)
       const dist = camera.position.distanceTo(controls.target);
-      const nextLod: LodMode = dist > 195 ? 'MACRO' : dist > 78 ? 'MESO' : 'MICRO';
+      const nextLod: LodMode =
+        dist > 330 ? 'STARS' : dist > 195 ? 'NAMES' : dist > 95 ? 'DETAILS' : 'CARDS';
       if (nextLod !== currentLod) {
         currentLod = nextLod;
         setLod(nextLod);
         onLodRef.current?.(nextLod);
       }
 
-      // Apply LOD visibility smoothly
-      for (const c of cardSprites) {
-        const show = nextLod === 'MICRO' || (nextLod === 'MESO' && c.isImportant);
-        c.sprite.visible = show;
+      for (const grp of labelGroups) {
+        if (nextLod === 'STARS') {
+          grp.nameSprite.visible = grp.isSelected;
+          grp.detailSprite.visible = false;
+          grp.cardSprite.visible = false;
+        } else if (nextLod === 'NAMES') {
+          grp.nameSprite.visible = grp.isImportant || dist < 260;
+          grp.detailSprite.visible = false;
+          grp.cardSprite.visible = false;
+        } else if (nextLod === 'DETAILS') {
+          grp.nameSprite.visible = false;
+          grp.detailSprite.visible = true;
+          grp.cardSprite.visible = false;
+        } else {
+          grp.nameSprite.visible = false;
+          grp.detailSprite.visible = false;
+          grp.cardSprite.visible = true;
+        }
       }
 
-      // Gentle breathing glow on halos
-      for (const h of haloSprites) {
-        const s = h.baseScale * (1 + Math.sin(elapsed * 1.8 + h.phase) * 0.08);
-        h.sprite.scale.set(s, s, 1);
+      // Living heartbeat pulse vs COMPLETELY STILL deceased/historical stars!
+      for (const s of starsList) {
+        if (s.isLiving) {
+          const beat = heartbeatWave(elapsed, s.phase);
+          const scaleMult = 1 + beat * 0.48;
+          s.star.scale.set(s.baseScale * scaleMult, s.baseScale * scaleMult, 1);
+          s.star.material.opacity = Math.min(1, s.baseOpacity * (0.76 + beat * 0.45));
+
+          if (s.ring) {
+            const period = 1.35;
+            const u = ((elapsed + s.phase) % period) / period;
+            const ringScale = s.baseScale * (0.55 + u * 2.1);
+            s.ring.scale.set(ringScale, ringScale, 1);
+            s.ring.material.opacity = Math.max(0, (1 - u) * (0.52 * beat + 0.14 * (1 - u)));
+          }
+        }
+        // Deceased / Historical stars intentionally DO NOT pulse — serene timeless starlight!
       }
 
-      // Subtle living pulse on glowing synapse tubes & astrolabe rings
-      for (const tp of tubeMatsToPulse) {
-        tp.mat.opacity = tp.baseOpacity * (0.86 + 0.14 * Math.sin(elapsed * 2.1 + tp.phase));
-      }
-      for (let i = 0; i < eraRings.length; i++) {
-        eraRings[i].rotation.z = elapsed * (i % 2 === 0 ? 0.08 : -0.06);
+      // Living electric current flowing along filaments
+      for (const u of electricUniformsList) {
+        u.uTime.value = elapsed;
       }
 
-      // Move traveling synaptic impulses along links
-      for (const imp of impulses) {
-        imp.t = (imp.t + imp.speed) % 1;
-        imp.curve.getPoint(imp.t, imp.mesh.position);
+      for (const sp of sparkMeshes) {
+        sp.t = (sp.t + sp.speed) % 1;
+        sp.curve.getPoint(sp.t, sp.mesh.position);
       }
 
-      // Ultra-slow cosmic drift on starfield
-      stars.rotation.y = elapsed * 0.006;
-
+      bgStars.rotation.y = elapsed * 0.004;
       renderer.render(scene, camera);
     };
 
@@ -665,7 +937,8 @@ export default function NeuralGraph3D({
       renderer.domElement.removeEventListener('pointerdown', handlePointerDown);
       renderer.domElement.removeEventListener('pointerup', handlePointerUp);
       controls.dispose();
-      glowTexCache.forEach((t) => t.dispose());
+      starTexCache.forEach((t) => t.dispose());
+      pulseRingTexCache.forEach((t) => t.dispose());
       disposables.forEach((d) => d.dispose());
       starGeo.dispose();
       starMat.dispose();
@@ -680,64 +953,59 @@ export default function NeuralGraph3D({
 
   return (
     <div className="relative h-full w-full overflow-hidden">
-      {/* WebGL Canvas Container */}
       <div ref={containerRef} className="h-full w-full" />
 
-      {/* Hover Tooltip */}
+      {/* Subtle Hover Tooltip */}
       {hoverInfo && (
         <div
-          className="pointer-events-none fixed z-30 max-w-xs rounded-xl border border-white/15 bg-[#090f1d]/92 px-3.5 py-2.5 shadow-2xl backdrop-blur-lg"
+          className="pointer-events-none fixed z-30 max-w-xs rounded-xl border border-white/10 bg-[#050914]/75 px-3 py-2 shadow-2xl backdrop-blur-md"
           style={{ left: hoverInfo.x + 16, top: hoverInfo.y + 16 }}
         >
           <div className="flex items-center gap-2">
             <span
-              className="h-2.5 w-2.5 rounded-full"
-              style={{ backgroundColor: ERA_META[hoverInfo.person.era]?.color }}
+              className={`h-2 w-2 rounded-full ${hoverInfo.person.status === 'ALIVE' ? 'animate-soft-pulse bg-emerald-400' : ''}`}
+              style={hoverInfo.person.status === 'ALIVE' ? undefined : { backgroundColor: ERA_META[hoverInfo.person.era]?.color }}
             />
-            <span className="text-sm font-semibold text-white">{getDisplayName(hoverInfo.person)}</span>
+            <span className="text-xs font-semibold text-white">{getDisplayName(hoverInfo.person)}</span>
           </div>
-          <p className="mt-0.5 text-xs text-slate-300">
-            {hoverInfo.person.generationIndex}-р үе • {ERA_META[hoverInfo.person.era]?.label}
+          <p className="mt-0.5 text-[11px] text-slate-300">
+            {hoverInfo.person.generationIndex}-р үе • {formatPersonYears(hoverInfo.person)}
+            {hoverInfo.person.status === 'ALIVE' ? ' • Амьд' : ''}
           </p>
-          {hoverInfo.person.claims.length > 1 && (
-            <p className="mt-1 text-[11px] font-medium text-rose-300">
-              {hoverInfo.person.claims.length} хувилбарт овог бүртгэгдсэн
-            </p>
-          )}
         </div>
       )}
 
       {/* Bottom Floating Quick Camera Presets (hidden during guided tour) */}
       {!tourActive && (
-      <div className="pointer-events-none absolute bottom-4 left-1/2 z-20 hidden -translate-x-1/2 items-center justify-center gap-1 rounded-2xl glass-panel px-2 py-1.5 sm:flex">
-        {[
-          { id: 'borte-chino', label: 'Бөртэ Чоно' },
-          { id: 'chinggis', label: 'Чингис хаан' },
-          { id: 'kublai', label: 'Хубилай' },
-          { id: 'dayan-khan', label: 'Даян хаан' },
-          { id: 'ligden-khan', label: 'Лигдэн хаан' },
-          { id: 'demo-dorj-1890', label: 'Миний салаа' },
-        ].map((preset) => (
-          <button
-            key={preset.id}
-            onClick={() => {
-              onSelectPerson(preset.id);
-              flyToNode(preset.id, 34);
-            }}
-            className={`pointer-events-auto rounded-xl px-2.5 py-1.5 text-xs font-medium transition ${
-              selectedId === preset.id
-                ? 'bg-altan-500/25 text-altan-300 ring-1 ring-altan-400/50'
-                : 'text-slate-300 hover:bg-white/10 hover:text-white'
-            }`}
-          >
-            {preset.label}
-          </button>
-        ))}
-      </div>
+        <div className="pointer-events-none absolute bottom-4 left-1/2 z-20 hidden -translate-x-1/2 items-center justify-center gap-1 rounded-2xl glass-panel px-2 py-1.5 sm:flex">
+          {[
+            { id: 'borte-chino', label: 'Бөртэ Чоно', dist: 62 },
+            { id: 'chinggis', label: 'Чингис хаан', dist: 68 },
+            { id: 'kublai', label: 'Хубилай', dist: 66 },
+            { id: 'dayan-khan', label: 'Даян хаан', dist: 68 },
+            { id: 'ligden-khan', label: 'Лигдэн хаан', dist: 64 },
+            { id: 'demo-temuulen-1988', label: 'Миний салаа (Амьд)', dist: 64 },
+          ].map((preset) => (
+            <button
+              key={preset.id}
+              onClick={() => {
+                onSelectPerson(preset.id);
+                flyToNode(preset.id, preset.dist);
+              }}
+              className={`pointer-events-auto rounded-xl px-2.5 py-1.5 text-xs font-medium transition ${
+                selectedId === preset.id
+                  ? 'bg-altan-500/25 text-altan-300 ring-1 ring-altan-400/45'
+                  : 'text-slate-300 hover:bg-white/10 hover:text-white'
+              }`}
+            >
+              {preset.label}
+            </button>
+          ))}
+        </div>
       )}
 
       {/* Bottom-Right LOD Badge & Camera Controls */}
-      <div className="absolute bottom-5 right-5 z-20 flex flex-col items-end gap-2">
+      <div className="absolute bottom-4 right-4 z-20 flex flex-col items-end gap-2">
         <div className={`flex items-center gap-2 rounded-xl border px-3 py-1.5 text-[11px] font-medium backdrop-blur-md ${lodMeta.color}`}>
           <Layers className="h-3.5 w-3.5" />
           <span className="font-mono font-semibold">{lodMeta.title}</span>
@@ -747,27 +1015,27 @@ export default function NeuralGraph3D({
         <div className="flex items-center gap-1 rounded-xl glass-panel p-1">
           <button
             title="Ойртуулах"
-            onClick={() => zoomBy(0.72)}
+            onClick={() => zoomBy(0.68)}
             className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10 hover:text-white"
           >
             <Plus className="h-4 w-4" />
           </button>
           <button
             title="Холдуулах"
-            onClick={() => zoomBy(1.38)}
+            onClick={() => zoomBy(1.45)}
             className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10 hover:text-white"
           >
             <Minus className="h-4 w-4" />
           </button>
           <button
-            title="Сонгосон хүн рүү төвлөрүүлэх"
-            onClick={() => (selectedId ? flyToNode(selectedId, 32) : resetCamera())}
+            title="Сонгосон од руу ойртох"
+            onClick={() => (selectedId ? flyToNode(selectedId, 62) : resetCamera())}
             className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10 hover:text-white"
           >
             <Focus className="h-4 w-4" />
           </button>
           <button
-            title="Бүх сүлжээг харах"
+            title="Бүх одон сүлжээг харах"
             onClick={resetCamera}
             className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10 hover:text-white"
           >
@@ -777,9 +1045,9 @@ export default function NeuralGraph3D({
       </div>
 
       {/* Subtle Bottom-Left Hint */}
-      <div className="pointer-events-none absolute bottom-5 left-5 z-20 hidden items-center gap-2 rounded-xl bg-black/35 px-3 py-1.5 text-[11px] text-slate-400 backdrop-blur-md lg:flex">
+      <div className="pointer-events-none absolute bottom-4 left-4 z-20 hidden items-center gap-2 rounded-xl bg-black/30 px-3 py-1.5 text-[11px] text-slate-400 backdrop-blur-md lg:flex">
         <Compass className="h-3.5 w-3.5 text-altan-400" />
-        Чирж эргүүлэх • Scroll хийж томруулах • Зангилаа дарж шалгах
+        Томруулах тутам нэр → дэлгэрэнгүй → тунгалаг карт гарна • Амьд хүн зүрх шиг лугшина
       </div>
     </div>
   );
