@@ -1,0 +1,27 @@
+# Secrets & local env
+.env
+.env.local
+*.pem
+*.key
+
+# OS & Editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Dependencies & Build outputs
+node_modules/
+dist/
+build/
+target/
+pkg/
+bin/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Local data volumes
+data/
+tmp/
+*.log

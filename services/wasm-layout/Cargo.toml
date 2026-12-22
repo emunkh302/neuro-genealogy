@@ -1,0 +1,12 @@
+[package]
+name = "neuro-wasm-layout"
+version = "0.1.0"
+edition = "2021"
+description = "Barnes-Hut 3D Force-Directed Layout & LOD clustering engine (WASM) for Project Neuro-Genealogy"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+# Uncomment when wasm-pack is installed:
+# [dependencies]
+# wasm-bindgen = "0.2"
