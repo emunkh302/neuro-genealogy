@@ -1,1 +1,0 @@
-{"root":["./src/app.tsx","./src/main.tsx","./src/components/addmergemodal.tsx","./src/components/featurepanels.tsx","./src/components/neuralgraph3d.tsx","./src/components/persondrawer.tsx","./src/components/timelinetreeview.tsx","./src/data/goldenlineage.ts","./src/lib/graphengine.ts","./src/types/genealogy.ts"],"version":"5.9.3"}
