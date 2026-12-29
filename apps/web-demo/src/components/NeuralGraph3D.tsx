@@ -143,8 +143,9 @@ function computeBasePositions(state: GenealogyGraphState, activeTab: MainTab): M
   return pos;
 }
 
-// Radiant NASA-style Star / Sun corona texture with blazing white-hot center & crisp diffraction spikes
-function createSolarStarTexture(hexColor: string): THREE.CanvasTexture {
+// Futuristic Galaxy-Neuron Soma texture with recursive biological dendrites & volumetric plasma core
+// (Replaces flat circular bubbles & rigid anime crosses — pure sci-fi neural cosmos!)
+function createGalaxyNeuronTexture(hexColor: string, seedNum: number): THREE.CanvasTexture {
   const size = 512;
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -152,56 +153,131 @@ function createSolarStarTexture(hexColor: string): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d')!;
   const c = size / 2;
 
-  // Wide atmospheric nebula glow
-  const outer = ctx.createRadialGradient(c, c, 0, c, c, c * 0.98);
-  outer.addColorStop(0.0, 'rgba(255,255,255,1.0)');
-  outer.addColorStop(0.07, hexToRgba(hexColor, 0.96));
-  outer.addColorStop(0.18, hexToRgba(hexColor, 0.62));
-  outer.addColorStop(0.36, hexToRgba(hexColor, 0.22));
-  outer.addColorStop(0.62, hexToRgba(hexColor, 0.06));
-  outer.addColorStop(1.0, 'rgba(0,0,0,0)');
-  ctx.fillStyle = outer;
-  ctx.fillRect(0, 0, size, size);
-
-  // Primary 4-point starlight diffraction spikes (blazing star look!)
-  const drawSpike = (angle: number, length: number, width: number, alpha: number) => {
-    ctx.save();
-    ctx.translate(c, c);
-    ctx.rotate(angle);
-    const g = ctx.createLinearGradient(-length, 0, length, 0);
-    g.addColorStop(0, 'rgba(255,255,255,0)');
-    g.addColorStop(0.36, hexToRgba(hexColor, alpha * 0.45));
-    g.addColorStop(0.5, `rgba(255,255,255,${alpha})`);
-    g.addColorStop(0.64, hexToRgba(hexColor, alpha * 0.45));
-    g.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, length, width, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+  // Deterministic pseudo-random helper per neuron
+  let s = (Math.abs(Math.floor(seedNum * 9973)) + 1337) >>> 0;
+  const rand = () => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    return s / 4294967296;
   };
 
-  drawSpike(0, c * 0.94, 4.2, 0.88);
-  drawSpike(Math.PI / 2, c * 0.94, 4.2, 0.88);
-  // Subtle secondary diagonal rays for rich sun-star brilliance
-  drawSpike(Math.PI / 4, c * 0.56, 2.5, 0.42);
-  drawSpike(-Math.PI / 4, c * 0.56, 2.5, 0.42);
-
-  // Fine glowing solar rim ring around where the portrait melts in
-  const rim = ctx.createRadialGradient(c, c, c * 0.14, c, c, c * 0.28);
-  rim.addColorStop(0, 'rgba(255,255,255,0)');
-  rim.addColorStop(0.5, hexToRgba(hexColor, 0.55));
-  rim.addColorStop(1, 'rgba(255,255,255,0)');
-  ctx.fillStyle = rim;
+  // 1. Deep silky volumetric nebula haze (ultra-smooth exponential falloff, ZERO bubble ring!)
+  const haze = ctx.createRadialGradient(c, c, 0, c, c, c * 0.96);
+  haze.addColorStop(0.0, 'rgba(255,255,255,0.95)');
+  haze.addColorStop(0.045, hexToRgba(hexColor, 0.92));
+  haze.addColorStop(0.11, hexToRgba(hexColor, 0.56));
+  haze.addColorStop(0.24, hexToRgba(hexColor, 0.20));
+  haze.addColorStop(0.45, hexToRgba(hexColor, 0.065));
+  haze.addColorStop(0.75, hexToRgba(hexColor, 0.018));
+  haze.addColorStop(1.0, 'rgba(0,0,0,0)');
+  ctx.fillStyle = haze;
   ctx.fillRect(0, 0, size, size);
+
+  // 2. Recursive organic branching biological dendrites radiating from the soma
+  const drawBranch = (
+    x0: number,
+    y0: number,
+    angle: number,
+    length: number,
+    width: number,
+    depth: number
+  ) => {
+    if (depth <= 0 || length < 10) return;
+
+    const bend = (rand() - 0.5) * 0.65;
+    const midLen = length * 0.52;
+    const cx = x0 + Math.cos(angle + bend * 0.5) * midLen;
+    const cy = y0 + Math.sin(angle + bend * 0.5) * midLen;
+    const x1 = x0 + Math.cos(angle + bend) * length;
+    const y1 = y0 + Math.sin(angle + bend) * length;
+
+    const grad = ctx.createLinearGradient(x0, y0, x1, y1);
+    grad.addColorStop(0, hexToRgba(depth >= 3 ? '#FFFFFF' : hexColor, 0.42 + depth * 0.14));
+    grad.addColorStop(0.5, hexToRgba(hexColor, 0.26 + depth * 0.08));
+    grad.addColorStop(1, hexToRgba(hexColor, 0.02));
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.quadraticCurveTo(cx, cy, x1, y1);
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = width;
+    ctx.lineCap = 'round';
+    ctx.shadowColor = hexColor;
+    ctx.shadowBlur = width * 3.8 + 4;
+    ctx.stroke();
+
+    // Faint synaptic micro-node spark at branch fork
+    if (depth >= 2 && rand() > 0.35) {
+      const sg = ctx.createRadialGradient(x1, y1, 0, x1, y1, 4.5);
+      sg.addColorStop(0, 'rgba(255,255,255,0.75)');
+      sg.addColorStop(0.4, hexToRgba(hexColor, 0.4));
+      sg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = sg;
+      ctx.beginPath();
+      ctx.arc(x1, y1, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    const subCount = depth === 3 ? 2 : rand() > 0.45 ? 2 : 1;
+    for (let k = 0; k < subCount; k++) {
+      const spread = (k === 0 ? -1 : 1) * (0.28 + rand() * 0.44);
+      drawBranch(
+        x1,
+        y1,
+        angle + bend + spread,
+        length * (0.58 + rand() * 0.22),
+        Math.max(0.5, width * 0.56),
+        depth - 1
+      );
+    }
+  };
+
+  const mainDendrites = 8 + Math.floor(rand() * 4);
+  for (let i = 0; i < mainDendrites; i++) {
+    const baseAngle = (i / mainDendrites) * Math.PI * 2 + (rand() - 0.5) * 0.35;
+    const baseLen = 58 + rand() * 46;
+    const startR = 14 + rand() * 6;
+    drawBranch(
+      c + Math.cos(baseAngle) * startR,
+      c + Math.sin(baseAngle) * startR,
+      baseAngle,
+      baseLen,
+      2.2 + rand() * 1.1,
+      3
+    );
+  }
+
+  // 3. Scattered cosmic synapse stardust specks floating around the neuron cloud
+  for (let i = 0; i < 42; i++) {
+    const ang = rand() * Math.PI * 2;
+    const dist = 26 + Math.pow(rand(), 0.75) * 195;
+    const px = c + Math.cos(ang) * dist;
+    const py = c + Math.sin(ang) * dist;
+    const pr = 0.8 + rand() * 2.1;
+    ctx.fillStyle = i % 3 === 0 ? `rgba(255,255,255,${0.25 + rand() * 0.5})` : hexToRgba(hexColor, 0.22 + rand() * 0.45);
+    ctx.beginPath();
+    ctx.arc(px, py, pr, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 4. Tiny blazing singularity core in the dead center (gives real galaxy-star radiance!)
+  const core = ctx.createRadialGradient(c, c, 0, c, c, 28);
+  core.addColorStop(0.0, 'rgba(255,255,255,1)');
+  core.addColorStop(0.28, hexToRgba(hexColor, 0.85));
+  core.addColorStop(1.0, 'rgba(0,0,0,0)');
+  ctx.fillStyle = core;
+  ctx.beginPath();
+  ctx.arc(c, c, 28, 0, Math.PI * 2);
+  ctx.fill();
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.needsUpdate = true;
   return tex;
 }
 
-// Organic irregular SUN-RAY heartbeat corona (ONLY pulses on living people — NOT the face or core!)
-function createSunRayWaveTexture(hexColor: string, seedNum: number): THREE.CanvasTexture {
+// Organic wispy electric dendrite firing wave for LIVING people ONLY (zero straight spokes or flat circles!)
+function createDendritePulseTexture(hexColor: string, seedNum: number): THREE.CanvasTexture {
   const size = 512;
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -209,35 +285,51 @@ function createSunRayWaveTexture(hexColor: string, seedNum: number): THREE.Canva
   const ctx = canvas.getContext('2d')!;
   const c = size / 2;
 
-  const rayCount = 32;
-  for (let i = 0; i < rayCount; i++) {
-    const baseAngle = (i / rayCount) * Math.PI * 2;
-    const angle = baseAngle + Math.sin(seedNum + i * 2.91) * 0.055;
-    const lenFactor =
-      0.46 + 0.36 * Math.abs(Math.sin(seedNum * 0.8 + i * 2.13)) + (i % 4 === 0 ? 0.18 : 0);
-    const outerR = c * 0.96 * lenFactor;
-    const innerR = c * 0.16;
-    const spread = 0.018 + 0.025 * Math.abs(Math.cos(seedNum + i * 1.7));
+  let s = (Math.abs(Math.floor(seedNum * 7919)) + 4099) >>> 0;
+  const rand = () => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
 
-    const grad = ctx.createLinearGradient(
-      c + Math.cos(angle) * innerR,
-      c + Math.sin(angle) * innerR,
-      c + Math.cos(angle) * outerR,
-      c + Math.sin(angle) * outerR
-    );
-    grad.addColorStop(0, hexToRgba(hexColor, 0.95));
-    grad.addColorStop(0.32, hexToRgba(hexColor, 0.55));
-    grad.addColorStop(0.75, hexToRgba(hexColor, 0.12));
+  // Faint irregular wavy bio-electric corona wisps
+  const wispCount = 16;
+  for (let i = 0; i < wispCount; i++) {
+    const a = (i / wispCount) * Math.PI * 2 + (rand() - 0.5) * 0.25;
+    const r0 = 32 + rand() * 14;
+    const r1 = 120 + rand() * 115;
+    const bend = (rand() - 0.5) * 0.55;
+    const mx = c + Math.cos(a + bend) * ((r0 + r1) * 0.52);
+    const my = c + Math.sin(a + bend) * ((r0 + r1) * 0.52);
+    const x0 = c + Math.cos(a) * r0;
+    const y0 = c + Math.sin(a) * r0;
+    const x1 = c + Math.cos(a + bend * 0.8) * r1;
+    const y1 = c + Math.sin(a + bend * 0.8) * r1;
+
+    const grad = ctx.createLinearGradient(x0, y0, x1, y1);
+    grad.addColorStop(0, hexToRgba(hexColor, 0.72));
+    grad.addColorStop(0.45, hexToRgba(hexColor, 0.3));
     grad.addColorStop(1, 'rgba(0,0,0,0)');
 
+    ctx.save();
     ctx.beginPath();
-    ctx.moveTo(c + Math.cos(angle - spread) * innerR, c + Math.sin(angle - spread) * innerR);
-    ctx.lineTo(c + Math.cos(angle) * outerR, c + Math.sin(angle) * outerR);
-    ctx.lineTo(c + Math.cos(angle + spread) * innerR, c + Math.sin(angle + spread) * innerR);
-    ctx.closePath();
-    ctx.fillStyle = grad;
-    ctx.fill();
+    ctx.moveTo(x0, y0);
+    ctx.quadraticCurveTo(mx, my, x1, y1);
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = 1.6 + rand() * 1.4;
+    ctx.lineCap = 'round';
+    ctx.shadowColor = hexColor;
+    ctx.shadowBlur = 14;
+    ctx.stroke();
+    ctx.restore();
   }
+
+  // Soft nebula breath around the dendrite burst
+  const breath = ctx.createRadialGradient(c, c, 24, c, c, c * 0.78);
+  breath.addColorStop(0, hexToRgba(hexColor, 0.35));
+  breath.addColorStop(0.45, hexToRgba(hexColor, 0.14));
+  breath.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = breath;
+  ctx.fillRect(0, 0, size, size);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.needsUpdate = true;
@@ -308,11 +400,12 @@ function createCenteredFaceTexture(
       // Draw cleanly centered square right into the circular star core
       ctx.drawImage(img, sx, sy, minSide, minSide, c - r, c - r, r * 2, r * 2);
 
-      // Soft starlight feather mask around the edges so face radiates as part of the star
+      // Ultra-soft starlight feather so portrait melts seamlessly like a hologram inside the dendrite soma
       ctx.globalCompositeOperation = 'destination-in';
-      const feather = ctx.createRadialGradient(c, c, r * 0.62, c, c, r);
+      const feather = ctx.createRadialGradient(c, c, r * 0.38, c, c, r * 0.96);
       feather.addColorStop(0, 'rgba(255,255,255,1)');
-      feather.addColorStop(0.78, 'rgba(255,255,255,0.92)');
+      feather.addColorStop(0.62, 'rgba(255,255,255,0.78)');
+      feather.addColorStop(0.88, 'rgba(255,255,255,0.22)');
       feather.addColorStop(1, 'rgba(255,255,255,0)');
       ctx.fillStyle = feather;
       ctx.fillRect(0, 0, size, size);
@@ -763,9 +856,12 @@ export default function NeuralGraph3D({
 
     const disposables: { dispose: () => void }[] = [];
     const starTexCache = new Map<string, THREE.CanvasTexture>();
-    const getSolarTex = (hex: string) => {
-      if (!starTexCache.has(hex)) starTexCache.set(hex, createSolarStarTexture(hex));
-      return starTexCache.get(hex)!;
+    const getNeuronTex = (hex: string, variantSeed: number) => {
+      // Cache 6 distinct organic dendrite silhouettes per star color so neighbors look organically unique!
+      const variant = Math.abs(Math.floor(variantSeed * 10)) % 6;
+      const key = `${hex}-v${variant}`;
+      if (!starTexCache.has(key)) starTexCache.set(key, createGalaxyNeuronTexture(hex, variant * 1.7 + 1.1));
+      return starTexCache.get(key)!;
     };
 
     const hitMeshes: THREE.Mesh[] = [];
@@ -823,56 +919,56 @@ export default function NeuralGraph3D({
       scene.add(picker);
       hitMeshes.push(picker);
 
-      // Blazing NASA-style Star/Sun Corona behind the face portrait
+      // Futuristic Galaxy-Neuron Soma with organic branching dendrites
+      const phaseSeed = (p.uuid.charCodeAt(p.uuid.length - 1) % 13) * 0.31;
       const haloMat = new THREE.SpriteMaterial({
-        map: getSolarTex(starHex),
+        map: getNeuronTex(starHex, phaseSeed),
         transparent: true,
-        opacity: 0.96,
+        opacity: 0.98,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });
       disposables.push(haloMat);
       const starHalo = new THREE.Sprite(haloMat);
       starHalo.position.copy(basePos);
-      const baseHaloScale = isHighlight ? 28 : isIconic ? 25 : isLiving ? 22 : 18.5;
+      const baseHaloScale = isHighlight ? 34 : isIconic ? 30 : isLiving ? 27 : 22;
       starHalo.scale.set(baseHaloScale, baseHaloScale, 1);
       starHalo.renderOrder = 1;
       scene.add(starHalo);
 
-      // Centered face portrait softly melted INSIDE the blazing sun core (does NOT pump!)
+      // Holographic face portrait softly woven INSIDE the galaxy-neuron soma (subtle when far, crisp when close/selected!)
       const faceTex = createCenteredFaceTexture(p.avatarUrl, starHex, getDisplayName(p).slice(0, 1));
       disposables.push(faceTex);
       const faceMat = new THREE.SpriteMaterial({
         map: faceTex,
         transparent: true,
-        opacity: 0.96,
+        opacity: 0.52,
         depthWrite: false,
       });
       disposables.push(faceMat);
       const face = new THREE.Sprite(faceMat);
       face.position.copy(basePos);
-      const baseFaceScale = isIconic ? 6.6 : isLiving ? 6.2 : 5.2;
+      const baseFaceScale = isIconic ? 5.8 : isLiving ? 5.4 : 4.5;
       face.scale.set(baseFaceScale, baseFaceScale, 1);
       face.renderOrder = 4;
       scene.add(face);
 
-      // Organic Sun-Ray heartbeat wave ONLY on living people (neuron & face stay steady!)
-      const phaseSeed = (p.uuid.charCodeAt(p.uuid.length - 1) % 13) * 0.31;
+      // Organic bio-electric dendrite heartbeat wave ONLY on living people (neuron & face stay steady!)
       let sunRay: THREE.Sprite | undefined;
       if (isLiving) {
-        const rayTex = createSunRayWaveTexture(starHex, phaseSeed * 10);
+        const rayTex = createDendritePulseTexture(starHex, phaseSeed * 10);
         disposables.push(rayTex);
         const rayMat = new THREE.SpriteMaterial({
           map: rayTex,
           transparent: true,
-          opacity: 0.5,
+          opacity: 0.52,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
         });
         disposables.push(rayMat);
         sunRay = new THREE.Sprite(rayMat);
         sunRay.position.copy(basePos);
-        sunRay.scale.set(baseHaloScale * 1.1, baseHaloScale * 1.1, 1);
+        sunRay.scale.set(baseHaloScale * 1.12, baseHaloScale * 1.12, 1);
         sunRay.renderOrder = 2;
         scene.add(sunRay);
       }
@@ -1205,14 +1301,21 @@ export default function NeuralGraph3D({
         const dimTarget = !selId ? 1.0 : isSel ? 1.0 : isNeighbor ? 0.56 : 0.14;
         n.currDim = THREE.MathUtils.lerp(n.currDim, dimTarget, 0.085);
 
-        // Star halo stays steady in scale (NO core pumping!); only living sun-ray waves beat!
-        const selHaloBoost = isSel ? 1.32 : 1.0;
-        const selFaceBoost = isSel ? 1.35 : 1.0;
+        // Star halo stays steady in scale (NO core pumping!); only living dendrite glow waves beat!
+        const selHaloBoost = isSel ? 1.38 : 1.0;
+        const selFaceBoost = isSel ? 1.48 : 1.0;
         n.starHalo.scale.set(n.baseHaloScale * selHaloBoost, n.baseHaloScale * selHaloBoost, 1);
-        n.starHalo.material.opacity = (isSel ? 1.0 : 0.9) * n.currDim;
+        n.starHalo.material.opacity = (isSel ? 1.0 : 0.94) * n.currDim;
 
+        // Holographic face gently emerges as you zoom closer or click/select the neuron!
+        const zoomFacePresence = THREE.MathUtils.clamp(
+          THREE.MathUtils.mapLinear(distNow, 210, 58, 0.24, 0.88),
+          0.24,
+          0.88
+        );
+        const faceTargetOpacity = (isSel ? 0.94 : zoomFacePresence) * n.currDim;
         n.face.scale.set(n.baseFaceScale * selFaceBoost, n.baseFaceScale * selFaceBoost, 1);
-        n.face.material.opacity = 0.96 * n.currDim;
+        n.face.material.opacity = THREE.MathUtils.lerp(n.face.material.opacity, faceTargetOpacity, 0.1);
 
         // Heartbeat animates ONLY the sun-ray glow aura!
         if (n.sunRay) {
