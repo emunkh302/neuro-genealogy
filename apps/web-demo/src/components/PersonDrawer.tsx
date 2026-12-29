@@ -33,9 +33,19 @@ interface PersonDrawerProps {
   onOpenMerge: (anchorId: string) => void;
   onAddClaimVariant: (personId: string, clanName: string, branchLabel: string, note: string) => void;
   onUpdateAvatar: (personId: string, avatarDataUrl: string) => void;
+  onUpdateColor: (personId: string, color: string) => void;
   onLegalLockFact: (factId: string) => void;
   onCheckKinshipFrom: (personId: string) => void;
 }
+
+const STAR_COLOR_PRESETS = [
+  { hex: '#F5C451', label: 'Алтан нар' },
+  { hex: '#38BDF8', label: 'Тэнгэрийн хөх' },
+  { hex: '#34D399', label: 'Маргад' },
+  { hex: '#C084FC', label: 'Нил ягаан' },
+  { hex: '#FB7185', label: 'Бадмаараг' },
+  { hex: '#E2E8F0', label: 'Мөнгөн од' },
+];
 
 export default function PersonDrawer({
   person,
@@ -46,6 +56,7 @@ export default function PersonDrawer({
   onOpenMerge,
   onAddClaimVariant,
   onUpdateAvatar,
+  onUpdateColor,
   onLegalLockFact,
   onCheckKinshipFrom,
 }: PersonDrawerProps) {
@@ -201,6 +212,41 @@ export default function PersonDrawer({
                 <span className="text-slate-300">Өнгөрсөн</span>
               )}
             </p>
+          </div>
+        </div>
+
+        {/* Custom Star / Sun & Text Color Picker */}
+        <div className="space-y-2 rounded-2xl bg-white/[0.035] p-3">
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="font-medium text-slate-300">Од / Нар ба бичгийн өнгө</span>
+            <label className="flex cursor-pointer items-center gap-1.5 text-[10px] text-slate-400 hover:text-white">
+              <span>Өөр өнгө</span>
+              <input
+                type="color"
+                value={person.customColor ?? (isLiving ? '#34D399' : era.color)}
+                onChange={(e) => onUpdateColor(person.uuid, e.target.value)}
+                className="h-5 w-5 cursor-pointer rounded-full border-0 bg-transparent p-0"
+              />
+            </label>
+          </div>
+          <div className="flex items-center gap-2">
+            {STAR_COLOR_PRESETS.map((c) => {
+              const activeHex = person.customColor ?? (isLiving ? '#34D399' : era.color);
+              const isAct = activeHex.toLowerCase() === c.hex.toLowerCase();
+              return (
+                <button
+                  key={c.hex}
+                  type="button"
+                  title={c.label}
+                  onClick={() => onUpdateColor(person.uuid, c.hex)}
+                  className={`h-6 w-6 rounded-full transition ${isAct ? 'scale-125 ring-2 ring-white/80' : 'opacity-75 hover:opacity-100'}`}
+                  style={{
+                    backgroundColor: c.hex,
+                    boxShadow: isAct ? `0 0 14px ${c.hex}` : undefined,
+                  }}
+                />
+              );
+            })}
           </div>
         </div>
 

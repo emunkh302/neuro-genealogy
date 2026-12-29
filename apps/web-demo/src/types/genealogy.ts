@@ -83,6 +83,7 @@ export interface MasterPerson {
   danVerifiedMock?: boolean;
   branchGroup: string; // 'golden_main', 'jochi', 'chagatai', 'ogedei', 'tolui', 'khalkha', 'user_demo', 'public_community'
   avatarUrl?: string; // Data URL or uploaded photo shown INSIDE the 3D neuron
+  customColor?: string; // User-chosen star/sun & text color (e.g. '#F5C451')
   publicProfile?: PublicProfileInfo;
   summary?: string;
   claims: ProfileClaim[];

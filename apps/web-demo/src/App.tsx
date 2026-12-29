@@ -51,7 +51,7 @@ import GuidedTourOverlay, { GOLDEN_LINEAGE_TOUR } from './components/GuidedTourO
 
 type ActivePanel = 'NONE' | 'KINSHIP' | 'LINEAGE' | 'CONSENSUS' | 'AUDIT' | 'MONGOL';
 
-const STORAGE_VERSION_KEY = 'neuro-genealogy-mn-demo-v2';
+const STORAGE_VERSION_KEY = 'neuro-genealogy-mn-demo-v3';
 
 export default function App() {
   const [state, setState] = useState<GenealogyGraphState>(() => {
@@ -60,8 +60,8 @@ export default function App() {
     // Upgrade legacy saved state missing avatars or public_community nodes gracefully
     const hasPublic = loaded.persons.some((p) => p.branchGroup === 'public_community');
     const hasAvatars = loaded.persons.every((p) => Boolean(p.avatarUrl));
-    if (!hasPublic || !hasAvatars || !window.localStorage.getItem(STORAGE_VERSION_KEY)) {
-      window.localStorage.setItem(STORAGE_VERSION_KEY, '2');
+    if (!hasPublic || !hasAvatars || window.localStorage.getItem(STORAGE_VERSION_KEY) !== '3') {
+      window.localStorage.setItem(STORAGE_VERSION_KEY, '3');
       return seed;
     }
     return loaded;
@@ -266,6 +266,23 @@ export default function App() {
       ),
     }));
     showToast('Нейроны профайл зураг шинэчлэгдлээ!');
+  };
+
+  const handleUpdateColor = (personId: string, color: string) => {
+    setState((prev) => ({
+      ...prev,
+      persons: prev.persons.map((p) =>
+        p.uuid === personId ? { ...p, customColor: color } : p
+      ),
+      auditLog: appendAudit(
+        prev.auditLog,
+        'Хэрэглэгч (Демо)',
+        'STAR_COLOR_UPDATED',
+        'MasterPerson',
+        personId,
+        `Од/Нар ба бичгийн өнгө ${color} болж шинэчлэгдлээ.`
+      ),
+    }));
   };
 
   const handleCreateNewRoot = (payload: {
@@ -604,7 +621,7 @@ export default function App() {
 
   const handleResetDemo = () => {
     clearGraphState();
-    window.localStorage.setItem(STORAGE_VERSION_KEY, '2');
+    window.localStorage.setItem(STORAGE_VERSION_KEY, '3');
     const fresh = buildGoldenLineageSeed();
     setState(fresh);
     setSelectedId(null);
@@ -831,10 +848,7 @@ export default function App() {
             highlightFactIds={kinshipResult?.pathFactIds ?? []}
             focusRequest={focusRequest}
             tourActive={tourOpen}
-            onSelectPerson={(id) => {
-              setSelectedId(id);
-              setFocusRequest({ id, nonce: Date.now(), distance: 44 });
-            }}
+            onSelectPerson={(id) => setSelectedId(id)}
           />
         ) : (
           <TimelineTreeView
@@ -917,6 +931,7 @@ export default function App() {
           onOpenMerge={(anchorId) => setModalMode({ type: 'MERGE', anchorId })}
           onAddClaimVariant={handleAddClaimVariant}
           onUpdateAvatar={handleUpdateAvatar}
+          onUpdateColor={handleUpdateColor}
           onLegalLockFact={handleLegalLockFact}
           onCheckKinshipFrom={(id) => {
             setKinA(id);

@@ -48,13 +48,35 @@ const LOD_LABEL: Record<LodMode, { title: string; subtitle: string; color: strin
   },
 };
 
-// Authentic physiological double-beat heartbeat ("lub-dub") returning 0..1 intensity
+function getStarColor(p: MasterPerson, isHighlighted: boolean): string {
+  if (isHighlighted) return '#38BDF8';
+  if (p.customColor) return p.customColor;
+  if (p.claims.length > 1) return '#FB7185';
+  if (p.status === 'ALIVE') return '#34D399';
+  return ERA_META[p.era]?.color ?? '#F5C451';
+}
+
+function hexToRgba(hex: string, alpha: number): string {
+  const c = new THREE.Color(hex);
+  return `rgba(${Math.round(c.r * 255)}, ${Math.round(c.g * 255)}, ${Math.round(c.b * 255)}, ${alpha})`;
+}
+
+// Slightly brighten star color for crisp legible text matching the star's hue
+function starTextColor(hex: string, mixWhite = 0.28): string {
+  const c = new THREE.Color(hex).lerp(new THREE.Color('#FFFFFF'), mixWhite);
+  return `#${c.getHexString()}`;
+}
+
 function heartbeatWave(timeSec: number, phaseOffset: number): number {
-  const period = 1.4;
+  const period = 1.45;
   const u = ((timeSec + phaseOffset) % period) / period;
-  const lub = Math.exp(-Math.pow((u - 0.11) / 0.045, 2));
-  const dub = 0.65 * Math.exp(-Math.pow((u - 0.26) / 0.038, 2));
+  const lub = Math.exp(-Math.pow((u - 0.11) / 0.048, 2));
+  const dub = 0.62 * Math.exp(-Math.pow((u - 0.26) / 0.038, 2));
   return Math.min(1, lub + dub);
+}
+
+function easeInOutCubic(t: number): number {
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
 
 function formatPersonYears(person: MasterPerson): string {
@@ -67,8 +89,8 @@ function formatPersonYears(person: MasterPerson): string {
   return `${person.generationIndex}-р үе`;
 }
 
-// Spread neurons far apart in deep 3D space tailored to the active tab
-function computePositions(state: GenealogyGraphState, activeTab: MainTab): Map<string, THREE.Vector3> {
+// Generous deep-space constellation base positions
+function computeBasePositions(state: GenealogyGraphState, activeTab: MainTab): Map<string, THREE.Vector3> {
   const pos = new Map<string, THREE.Vector3>();
   if (state.persons.length === 0) return pos;
 
@@ -77,8 +99,7 @@ function computePositions(state: GenealogyGraphState, activeTab: MainTab): Map<s
   const maxGen = Math.max(...gens);
   const midGen = (minGen + maxGen) / 2;
 
-  const genSpacingY =
-    activeTab === 'ALTAN_URAG' ? 6.8 : activeTab === 'MANAI_UDAM' ? 24 : 20;
+  const genSpacingY = activeTab === 'ALTAN_URAG' ? 8.2 : activeTab === 'MANAI_UDAM' ? 28 : 22;
 
   const autoByGen = new Map<number, MasterPerson[]>();
   for (const p of state.persons) {
@@ -91,27 +112,27 @@ function computePositions(state: GenealogyGraphState, activeTab: MainTab): Map<s
 
   for (const p of state.persons) {
     const y = (midGen - p.generationIndex) * genSpacingY;
-    const t = p.generationIndex * 0.2;
-    const spineX = activeTab === 'ALTAN_URAG' ? Math.sin(t) * 22 : 0;
-    const spineZ = activeTab === 'ALTAN_URAG' ? Math.cos(t) * 18 : 0;
+    const t = p.generationIndex * 0.21;
+    const spineX = activeTab === 'ALTAN_URAG' ? Math.sin(t) * 24 : 0;
+    const spineZ = activeTab === 'ALTAN_URAG' ? Math.cos(t) * 20 : 0;
 
-    let offsetX = (p.laneX ?? 0) * (activeTab === 'ALTAN_URAG' ? 12.5 : 15);
-    let offsetZ = (p.laneZ ?? 0) * (activeTab === 'ALTAN_URAG' ? 12.5 : 15);
+    let offsetX = (p.laneX ?? 0) * (activeTab === 'ALTAN_URAG' ? 14 : 17);
+    let offsetZ = (p.laneZ ?? 0) * (activeTab === 'ALTAN_URAG' ? 14 : 17);
 
     if (p.laneX === undefined && p.laneZ === undefined) {
       const siblings = autoByGen.get(p.generationIndex) ?? [p];
       const idx = siblings.indexOf(p);
       const count = siblings.length;
       if (count > 1) {
-        offsetX = (idx - (count - 1) / 2) * 28;
-        offsetZ = ((idx % 2) * 2 - 1) * 10;
+        offsetX = (idx - (count - 1) / 2) * 32;
+        offsetZ = ((idx % 2) * 2 - 1) * 12;
       }
     }
 
     const seed = p.uuid.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
-    const jitterX = Math.sin(seed * 1.37) * 5.0;
-    const jitterY = Math.cos(seed * 2.13) * 1.6;
-    const jitterZ = Math.sin(seed * 0.91) * 5.0;
+    const jitterX = Math.sin(seed * 1.37) * 5.2;
+    const jitterY = Math.cos(seed * 2.13) * 1.8;
+    const jitterZ = Math.sin(seed * 0.91) * 5.2;
 
     pos.set(
       p.uuid,
@@ -122,22 +143,56 @@ function computePositions(state: GenealogyGraphState, activeTab: MainTab): Map<s
   return pos;
 }
 
-// Pure ethereal starlight bloom texture (soft radial glow + delicate cross-rays)
-function createStarGlowTexture(hexColor: string): THREE.CanvasTexture {
-  const size = 256;
+// Radiant NASA-style Star / Sun corona texture with blazing white-hot center & crisp diffraction spikes
+function createSolarStarTexture(hexColor: string): THREE.CanvasTexture {
+  const size = 512;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d')!;
   const c = size / 2;
 
-  const bloom = ctx.createRadialGradient(c, c, 0, c, c, c * 0.95);
-  bloom.addColorStop(0, 'rgba(255,255,255,0.92)');
-  bloom.addColorStop(0.14, `${hexColor}AA`);
-  bloom.addColorStop(0.36, `${hexColor}33`);
-  bloom.addColorStop(0.68, `${hexColor}0B`);
-  bloom.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = bloom;
+  // Wide atmospheric nebula glow
+  const outer = ctx.createRadialGradient(c, c, 0, c, c, c * 0.98);
+  outer.addColorStop(0.0, 'rgba(255,255,255,1.0)');
+  outer.addColorStop(0.07, hexToRgba(hexColor, 0.96));
+  outer.addColorStop(0.18, hexToRgba(hexColor, 0.62));
+  outer.addColorStop(0.36, hexToRgba(hexColor, 0.22));
+  outer.addColorStop(0.62, hexToRgba(hexColor, 0.06));
+  outer.addColorStop(1.0, 'rgba(0,0,0,0)');
+  ctx.fillStyle = outer;
+  ctx.fillRect(0, 0, size, size);
+
+  // Primary 4-point starlight diffraction spikes (blazing star look!)
+  const drawSpike = (angle: number, length: number, width: number, alpha: number) => {
+    ctx.save();
+    ctx.translate(c, c);
+    ctx.rotate(angle);
+    const g = ctx.createLinearGradient(-length, 0, length, 0);
+    g.addColorStop(0, 'rgba(255,255,255,0)');
+    g.addColorStop(0.36, hexToRgba(hexColor, alpha * 0.45));
+    g.addColorStop(0.5, `rgba(255,255,255,${alpha})`);
+    g.addColorStop(0.64, hexToRgba(hexColor, alpha * 0.45));
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, length, width, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  };
+
+  drawSpike(0, c * 0.94, 4.2, 0.88);
+  drawSpike(Math.PI / 2, c * 0.94, 4.2, 0.88);
+  // Subtle secondary diagonal rays for rich sun-star brilliance
+  drawSpike(Math.PI / 4, c * 0.56, 2.5, 0.42);
+  drawSpike(-Math.PI / 4, c * 0.56, 2.5, 0.42);
+
+  // Fine glowing solar rim ring around where the portrait melts in
+  const rim = ctx.createRadialGradient(c, c, c * 0.14, c, c, c * 0.28);
+  rim.addColorStop(0, 'rgba(255,255,255,0)');
+  rim.addColorStop(0.5, hexToRgba(hexColor, 0.55));
+  rim.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = rim;
   ctx.fillRect(0, 0, size, size);
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -145,7 +200,7 @@ function createStarGlowTexture(hexColor: string): THREE.CanvasTexture {
   return tex;
 }
 
-// Organic uneven SUN-RAY corona wave texture for LIVING people ONLY (NOT a perfect round circle!)
+// Organic irregular SUN-RAY heartbeat corona (ONLY pulses on living people — NOT the face or core!)
 function createSunRayWaveTexture(hexColor: string, seedNum: number): THREE.CanvasTexture {
   const size = 512;
   const canvas = document.createElement('canvas');
@@ -154,19 +209,15 @@ function createSunRayWaveTexture(hexColor: string, seedNum: number): THREE.Canva
   const ctx = canvas.getContext('2d')!;
   const c = size / 2;
 
-  // Draw 28 organic irregular tapered sun rays radiating outward unevenly
-  const rayCount = 28;
+  const rayCount = 32;
   for (let i = 0; i < rayCount; i++) {
     const baseAngle = (i / rayCount) * Math.PI * 2;
-    const jitter = Math.sin(seedNum + i * 3.17) * 0.06;
-    const angle = baseAngle + jitter;
+    const angle = baseAngle + Math.sin(seedNum + i * 2.91) * 0.055;
     const lenFactor =
-      0.48 +
-      0.34 * Math.abs(Math.sin(seedNum * 0.7 + i * 2.31)) +
-      0.16 * (i % 3 === 0 ? 1 : 0);
-    const outerR = c * 0.95 * lenFactor;
+      0.46 + 0.36 * Math.abs(Math.sin(seedNum * 0.8 + i * 2.13)) + (i % 4 === 0 ? 0.18 : 0);
+    const outerR = c * 0.96 * lenFactor;
     const innerR = c * 0.16;
-    const spread = 0.022 + 0.028 * Math.abs(Math.cos(seedNum + i * 1.9));
+    const spread = 0.018 + 0.025 * Math.abs(Math.cos(seedNum + i * 1.7));
 
     const grad = ctx.createLinearGradient(
       c + Math.cos(angle) * innerR,
@@ -174,9 +225,9 @@ function createSunRayWaveTexture(hexColor: string, seedNum: number): THREE.Canva
       c + Math.cos(angle) * outerR,
       c + Math.sin(angle) * outerR
     );
-    grad.addColorStop(0, `${hexColor}EE`);
-    grad.addColorStop(0.28, `${hexColor}88`);
-    grad.addColorStop(0.7, `${hexColor}22`);
+    grad.addColorStop(0, hexToRgba(hexColor, 0.95));
+    grad.addColorStop(0.32, hexToRgba(hexColor, 0.55));
+    grad.addColorStop(0.75, hexToRgba(hexColor, 0.12));
     grad.addColorStop(1, 'rgba(0,0,0,0)');
 
     ctx.beginPath();
@@ -188,33 +239,17 @@ function createSunRayWaveTexture(hexColor: string, seedNum: number): THREE.Canva
     ctx.fill();
   }
 
-  // Subtle wavy irregular inner solar crown
-  ctx.beginPath();
-  const pts = 64;
-  for (let i = 0; i <= pts; i++) {
-    const a = (i / pts) * Math.PI * 2;
-    const r =
-      c * (0.28 + 0.055 * Math.sin(a * 7 + seedNum) + 0.035 * Math.cos(a * 13 - seedNum));
-    const x = c + Math.cos(a) * r;
-    const y = c + Math.sin(a) * r;
-    if (i === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
-  }
-  ctx.closePath();
-  const coreGlow = ctx.createRadialGradient(c, c, c * 0.08, c, c, c * 0.42);
-  coreGlow.addColorStop(0, 'rgba(255,255,255,0.65)');
-  coreGlow.addColorStop(0.4, `${hexColor}66`);
-  coreGlow.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = coreGlow;
-  ctx.fill();
-
   const tex = new THREE.CanvasTexture(canvas);
   tex.needsUpdate = true;
   return tex;
 }
 
-// Loads person's face portrait circularly clipped INSIDE the luminous star neuron
-function createNeuronFaceTexture(avatarUrl: string | undefined, hexColor: string, initials: string): THREE.CanvasTexture {
+// Dead-center face portrait seamlessly melted into starlight (no hard circle cut!)
+function createCenteredFaceTexture(
+  avatarUrl: string | undefined,
+  hexColor: string,
+  initials: string
+): THREE.CanvasTexture {
   const size = 256;
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -223,15 +258,15 @@ function createNeuronFaceTexture(avatarUrl: string | undefined, hexColor: string
   const c = size / 2;
   const r = size * 0.44;
 
-  const drawFallback = () => {
+  const paintFallback = () => {
     ctx.clearRect(0, 0, size, size);
     ctx.save();
     ctx.beginPath();
     ctx.arc(c, c, r, 0, Math.PI * 2);
     ctx.clip();
-    const g = ctx.createRadialGradient(c, c * 0.8, 10, c, c, r);
-    g.addColorStop(0, `${hexColor}BB`);
-    g.addColorStop(1, '#0B1222');
+    const g = ctx.createRadialGradient(c, c, 8, c, c, r);
+    g.addColorStop(0, hexToRgba(hexColor, 0.9));
+    g.addColorStop(1, 'rgba(5,9,18,0.85)');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, size, size);
     ctx.fillStyle = '#FFFFFF';
@@ -242,7 +277,7 @@ function createNeuronFaceTexture(avatarUrl: string | undefined, hexColor: string
     ctx.restore();
   };
 
-  drawFallback();
+  paintFallback();
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
@@ -252,31 +287,26 @@ function createNeuronFaceTexture(avatarUrl: string | undefined, hexColor: string
     img.crossOrigin = 'anonymous';
     img.onload = () => {
       ctx.clearRect(0, 0, size, size);
-      // Soft ambient feathered edge glow (NO hard border ring!)
       ctx.save();
       ctx.beginPath();
       ctx.arc(c, c, r, 0, Math.PI * 2);
       ctx.clip();
-      const aspect = img.width / (img.height || 1);
-      let sw = img.width;
-      let sh = img.height;
-      let sx = 0;
-      let sy = 0;
-      if (aspect > 1) {
-        sw = img.height;
-        sx = (img.width - sw) / 2;
-      } else {
-        sh = img.width;
-        sy = (img.height - sh) / 2;
-      }
-      ctx.drawImage(img, sx, sy, sw, sh, c - r, c - r, r * 2, r * 2);
 
-      // Gentle radial light vignette so face melts naturally into starlight
-      const vig = ctx.createRadialGradient(c, c, r * 0.62, c, c, r);
-      vig.addColorStop(0, 'rgba(0,0,0,0)');
-      vig.addColorStop(1, `${hexColor}55`);
-      ctx.fillStyle = vig;
-      ctx.fillRect(c - r, c - r, r * 2, r * 2);
+      // Tight dead-center square crop focusing directly on the face
+      const minSide = Math.min(img.width, img.height);
+      const cropSize = minSide * 0.86;
+      const sx = (img.width - cropSize) / 2;
+      const sy = (img.height - cropSize) / 2;
+      ctx.drawImage(img, sx, sy, cropSize, cropSize, c - r, c - r, r * 2, r * 2);
+
+      // Soft starlight feather mask around the edges so face radiates as part of the star
+      ctx.globalCompositeOperation = 'destination-in';
+      const feather = ctx.createRadialGradient(c, c, r * 0.56, c, c, r);
+      feather.addColorStop(0, 'rgba(255,255,255,1)');
+      feather.addColorStop(0.76, 'rgba(255,255,255,0.92)');
+      feather.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = feather;
+      ctx.fillRect(0, 0, size, size);
       ctx.restore();
 
       tex.needsUpdate = true;
@@ -287,16 +317,15 @@ function createNeuronFaceTexture(avatarUrl: string | undefined, hexColor: string
   return tex;
 }
 
-// Tier 1: Frameless pointer name ONLY (public view shows Name + Family/Clan name!)
-function createNameOnlyTexture(
+// Frameless pointer name tinted in its EXACT star/sun color!
+function createNameTexture(
   person: MasterPerson,
-  isSelected: boolean,
-  isHighlighted: boolean,
+  starHex: string,
   isPublicTab: boolean
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 560;
-  canvas.height = 104;
+  canvas.width = 580;
+  canvas.height = 96;
   const ctx = canvas.getContext('2d')!;
   const name = getDisplayName(person);
   const clan = getPrimaryClaim(person)?.clanName ?? '';
@@ -305,14 +334,10 @@ function createNameOnlyTexture(
 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = '600 31px Inter, system-ui, sans-serif';
-  ctx.shadowColor = isHighlighted
-    ? 'rgba(56, 189, 248, 0.9)'
-    : isSelected
-      ? 'rgba(248, 227, 163, 0.95)'
-      : 'rgba(2, 6, 16, 0.96)';
-  ctx.shadowBlur = isSelected || isHighlighted ? 18 : 10;
-  ctx.fillStyle = isHighlighted ? '#BAE6FD' : isSelected ? '#FDE68A' : 'rgba(241, 245, 249, 0.94)';
+  ctx.font = '600 32px Inter, system-ui, sans-serif';
+  ctx.shadowColor = hexToRgba(starHex, 0.9);
+  ctx.shadowBlur = 16;
+  ctx.fillStyle = starTextColor(starHex, 0.25);
   ctx.fillText(label, canvas.width / 2, canvas.height / 2);
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -321,39 +346,32 @@ function createNameOnlyTexture(
   return tex;
 }
 
-// Tier 2: Frameless detailed text (zero box, zero border!)
-function createDetailTextTexture(
-  person: MasterPerson,
-  isSelected: boolean,
-  isHighlighted: boolean
-): THREE.CanvasTexture {
+// Frameless detailed typography matching its star/sun color!
+function createDetailTexture(person: MasterPerson, starHex: string): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 580;
-  canvas.height = 152;
+  canvas.width = 600;
+  canvas.height = 148;
   const ctx = canvas.getContext('2d')!;
-  const eraColor = ERA_META[person.era]?.color ?? '#E2B24A';
   const name = getDisplayName(person);
   const claim = getPrimaryClaim(person);
   const years = formatPersonYears(person);
-  const publicLoc = person.publicProfile?.isPublic
-    ? `  •  ${person.publicProfile.province}`
-    : '';
+  const publicLoc = person.publicProfile?.isPublic ? `  •  ${person.publicProfile.province}` : '';
 
   ctx.textAlign = 'center';
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.95)';
+  ctx.shadowColor = hexToRgba(starHex, 0.85);
   ctx.shadowBlur = 14;
 
-  ctx.font = '700 31px Inter, system-ui, sans-serif';
-  ctx.fillStyle = isHighlighted ? '#BAE6FD' : isSelected ? '#FDE68A' : '#F8FAFC';
-  ctx.fillText(name.length > 26 ? `${name.slice(0, 25)}…` : name, canvas.width / 2, 46);
+  ctx.font = '700 32px Inter, system-ui, sans-serif';
+  ctx.fillStyle = starTextColor(starHex, 0.34);
+  ctx.fillText(name.length > 26 ? `${name.slice(0, 25)}…` : name, canvas.width / 2, 44);
 
   ctx.font = '500 21px Inter, system-ui, sans-serif';
-  ctx.fillStyle = 'rgba(226, 232, 240, 0.9)';
-  ctx.fillText(`${person.generationIndex}-р үе  •  ${years}`, canvas.width / 2, 92);
+  ctx.fillStyle = starTextColor(starHex, 0.14);
+  ctx.fillText(`${person.generationIndex}-р үе  •  ${years}`, canvas.width / 2, 88);
 
   ctx.font = '500 18px Inter, system-ui, sans-serif';
-  ctx.fillStyle = person.status === 'ALIVE' ? 'rgba(110, 231, 183, 0.94)' : `${eraColor}EE`;
-  ctx.fillText(`${claim?.clanName ?? 'Боржигон'}${publicLoc}`, canvas.width / 2, 126);
+  ctx.fillStyle = hexToRgba(starHex, 0.9);
+  ctx.fillText(`${claim?.clanName ?? 'Боржигон'}${publicLoc}`, canvas.width / 2, 122);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.minFilter = THREE.LinearFilter;
@@ -361,45 +379,42 @@ function createDetailTextTexture(
   return tex;
 }
 
-// Selected ONLY: Ultra-clear borderless floating 3D card (ZERO border lines / ZERO colored frame!)
-function createBorderlessCardTexture(person: MasterPerson): THREE.CanvasTexture {
+// Borderless ultra-clear detail card shown ONLY when a person is clicked/selected (matching star hue!)
+function createBorderlessCardTexture(person: MasterPerson, starHex: string): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 620;
-  canvas.height = 196;
+  canvas.width = 640;
+  canvas.height = 200;
   const ctx = canvas.getContext('2d')!;
-  const eraColor = ERA_META[person.era]?.color ?? '#E2B24A';
   const name = getDisplayName(person);
   const claim = getPrimaryClaim(person);
   const years = formatPersonYears(person);
   const isLiving = person.status === 'ALIVE';
 
-  // Soft translucent mist fade — NO stroke, NO border line whatsoever!
+  // Pure mist fade — ZERO border stroke / ZERO frame!
   const bg = ctx.createRadialGradient(
     canvas.width / 2,
     canvas.height / 2,
-    24,
+    20,
     canvas.width / 2,
     canvas.height / 2,
-    canvas.width * 0.56
+    canvas.width * 0.52
   );
-  bg.addColorStop(0, 'rgba(6, 10, 20, 0.42)');
-  bg.addColorStop(0.7, 'rgba(6, 10, 20, 0.16)');
-  bg.addColorStop(1, 'rgba(6, 10, 20, 0)');
+  bg.addColorStop(0, 'rgba(3, 6, 14, 0.50)');
+  bg.addColorStop(0.68, 'rgba(3, 6, 14, 0.18)');
+  bg.addColorStop(1, 'rgba(3, 6, 14, 0)');
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
   ctx.textAlign = 'center';
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.95)';
-  ctx.shadowBlur = 16;
+  ctx.shadowColor = hexToRgba(starHex, 0.92);
+  ctx.shadowBlur = 18;
 
-  // Name
-  ctx.fillStyle = '#FFFFFF';
-  ctx.font = '700 35px Inter, system-ui, sans-serif';
+  ctx.fillStyle = starTextColor(starHex, 0.42);
+  ctx.font = '700 37px Inter, system-ui, sans-serif';
   ctx.fillText(name.length > 26 ? `${name.slice(0, 25)}…` : name, canvas.width / 2, 54);
 
-  // Title
   if (claim?.title) {
-    ctx.fillStyle = isLiving ? '#A7F3D0' : '#FDE68A';
+    ctx.fillStyle = starTextColor(starHex, 0.18);
     ctx.font = '500 20px Inter, system-ui, sans-serif';
     ctx.fillText(
       claim.title.length > 44 ? `${claim.title.slice(0, 43)}…` : claim.title,
@@ -408,8 +423,7 @@ function createBorderlessCardTexture(person: MasterPerson): THREE.CanvasTexture 
     );
   }
 
-  // Years + clan
-  ctx.fillStyle = 'rgba(226, 232, 240, 0.94)';
+  ctx.fillStyle = starTextColor(starHex, 0.25);
   ctx.font = '500 21px Inter, system-ui, sans-serif';
   ctx.fillText(
     `${person.generationIndex}-р үе  •  ${years}  •  ${claim?.clanName ?? 'Боржигон'}`,
@@ -417,19 +431,17 @@ function createBorderlessCardTexture(person: MasterPerson): THREE.CanvasTexture 
     126
   );
 
-  // Public location/school or living status
   ctx.font = '500 17px Inter, system-ui, sans-serif';
+  ctx.fillStyle = hexToRgba(starHex, 0.92);
   if (person.publicProfile?.isPublic) {
-    ctx.fillStyle = 'rgba(125, 211, 252, 0.95)';
     ctx.fillText(
       `${person.publicProfile.province}  •  ${person.publicProfile.school}`,
       canvas.width / 2,
       160
     );
   } else {
-    ctx.fillStyle = isLiving ? 'rgba(110, 231, 183, 0.95)' : `${eraColor}CC`;
     ctx.fillText(
-      isLiving ? '● Амьд • Нарны цацраг лугшилттай' : '✦ Түүхэн өв • Мөнхийн тайван од',
+      isLiving ? '● Амьд • Цацраг лугшилттай' : '✦ Мөнхийн од • Тайван гэрэл',
       canvas.width / 2,
       160
     );
@@ -441,7 +453,6 @@ function createBorderlessCardTexture(person: MasterPerson): THREE.CanvasTexture 
   return tex;
 }
 
-// Custom GLSL Shader for ultra-thin, living, pulsing electric filaments (NO moving balls!)
 const ELECTRIC_VERTEX_SHADER = `
   attribute float aProgress;
   varying float vProgress;
@@ -456,6 +467,7 @@ const ELECTRIC_FRAGMENT_SHADER = `
   uniform float uSpeed;
   uniform float uPhase;
   uniform float uBaseOpacity;
+  uniform float uDim;
   uniform vec3 uColor;
   uniform vec3 uPulseColor;
   varying float vProgress;
@@ -471,12 +483,24 @@ const ELECTRIC_FRAGMENT_SHADER = `
     float intensity = clamp(pulse1 + pulse2, 0.0, 1.0);
 
     vec3 finalColor = mix(uColor, uPulseColor, intensity * 0.9);
-    float alpha = uBaseOpacity * breathe + intensity * (uBaseOpacity * 2.2 + 0.12);
+    float alpha = (uBaseOpacity * breathe + intensity * (uBaseOpacity * 2.1 + 0.11)) * uDim;
 
     float edgeFade = smoothstep(0.0, 0.06, vProgress) * smoothstep(1.0, 0.94, vProgress);
     gl_FragColor = vec4(finalColor, clamp(alpha * edgeFade, 0.0, 0.9));
   }
 `;
+
+interface FlightState {
+  startPos: THREE.Vector3;
+  startTarget: THREE.Vector3;
+  targetNodeId: string | null;
+  endPosFallback?: THREE.Vector3;
+  endTargetFallback?: THREE.Vector3;
+  distance: number;
+  arcLift: number;
+  elapsed: number;
+  duration: number;
+}
 
 export default function NeuralGraph3D({
   state,
@@ -495,13 +519,40 @@ export default function NeuralGraph3D({
 
   const controlsRef = useRef<OrbitControls | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
-  const flyTargetRef = useRef<{ pos: THREE.Vector3; lookAt: THREE.Vector3 } | null>(null);
+  const flightRef = useRef<FlightState | null>(null);
   const keysPressedRef = useRef<Set<string>>(new Set());
   const mobileMoveRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const selectedIdRef = useRef<string | null>(selectedId);
+  selectedIdRef.current = selectedId;
 
-  const positions = useMemo(() => computePositions(state, activeTab), [state, activeTab]);
-  const positionsRef = useRef(positions);
-  positionsRef.current = positions;
+  const currentSpreadRef = useRef<number>(1.0);
+  const basePositions = useMemo(() => computeBasePositions(state, activeTab), [state, activeTab]);
+  const centerOfGraph = useMemo(() => {
+    const b = new THREE.Box3();
+    basePositions.forEach((v) => b.expandByPoint(v));
+    return basePositions.size > 0 ? b.getCenter(new THREE.Vector3()) : new THREE.Vector3();
+  }, [basePositions]);
+
+  // Direct neighbor lookup for smooth contextual dimming when one star is selected
+  const neighborsMap = useMemo(() => {
+    const map = new Map<string, Set<string>>();
+    const add = (a: string, b: string) => {
+      if (!map.has(a)) map.set(a, new Set());
+      map.get(a)!.add(b);
+    };
+    for (const f of state.facts) {
+      if (f.status === 'ARCHIVED') continue;
+      add(f.parentId, f.childId);
+      add(f.childId, f.parentId);
+    }
+    for (const sp of state.spouses) {
+      add(sp.personAId, sp.personBId);
+      add(sp.personBId, sp.personAId);
+    }
+    return map;
+  }, [state.facts, state.spouses]);
+  const neighborsRef = useRef(neighborsMap);
+  neighborsRef.current = neighborsMap;
 
   const onSelectRef = useRef(onSelectPerson);
   onSelectRef.current = onSelectPerson;
@@ -511,26 +562,53 @@ export default function NeuralGraph3D({
   const highlightPersonSet = useMemo(() => new Set(highlightPersonIds), [highlightPersonIds]);
   const highlightFactSet = useMemo(() => new Set(highlightFactIds), [highlightFactIds]);
 
-  const flyToNode = (id: string, distance = 46) => {
-    const p = positionsRef.current.get(id);
-    if (!p) return;
-    flyTargetRef.current = {
-      lookAt: p.clone(),
-      pos: new THREE.Vector3(p.x + distance * 0.12, p.y + distance * 0.08, p.z + distance),
+  // Trigger a butter-smooth curved cinematic camera travel to ANY node!
+  const startFlightToNode = (id: string, distance = 42) => {
+    const cam = cameraRef.current;
+    const ctrl = controlsRef.current;
+    if (!cam || !ctrl) return;
+    const baseTarget = basePositions.get(id);
+    if (!baseTarget) return;
+
+    const travelDist = ctrl.target.distanceTo(baseTarget);
+    const duration = THREE.MathUtils.clamp(0.85 + travelDist * 0.0055, 0.9, 1.9);
+    const arcLift = THREE.MathUtils.clamp(travelDist * 0.14, 0, 34);
+
+    flightRef.current = {
+      startPos: cam.position.clone(),
+      startTarget: ctrl.target.clone(),
+      targetNodeId: id,
+      distance,
+      arcLift,
+      elapsed: 0,
+      duration,
     };
   };
 
   const resetCamera = () => {
-    if (positionsRef.current.size === 0) return;
-    const box = new THREE.Box3();
-    positionsRef.current.forEach((v) => box.expandByPoint(v));
-    const center = box.getCenter(new THREE.Vector3());
-    const size = box.getSize(new THREE.Vector3());
-    const maxDim = Math.max(size.x, size.y, size.z, 90);
-    const dist = Math.min(440, Math.max(150, maxDim * 1.15));
-    flyTargetRef.current = {
-      lookAt: center,
-      pos: new THREE.Vector3(center.x + dist * 0.18, center.y + dist * 0.1, center.z + dist),
+    const cam = cameraRef.current;
+    const ctrl = controlsRef.current;
+    if (!cam || !ctrl || basePositions.size === 0) return;
+
+    const b = new THREE.Box3();
+    basePositions.forEach((v) => b.expandByPoint(v));
+    const size = b.getSize(new THREE.Vector3());
+    const dist = Math.min(480, Math.max(165, Math.max(size.x, size.y, size.z, 95) * 1.18));
+
+    flightRef.current = {
+      startPos: cam.position.clone(),
+      startTarget: ctrl.target.clone(),
+      targetNodeId: null,
+      endTargetFallback: centerOfGraph.clone(),
+      endPosFallback: new THREE.Vector3(
+        centerOfGraph.x + dist * 0.18,
+        centerOfGraph.y + dist * 0.1,
+        centerOfGraph.z + dist
+      ),
+      distance: dist,
+      arcLift: 18,
+      elapsed: 0,
+      duration: 1.15,
     };
   };
 
@@ -540,38 +618,36 @@ export default function NeuralGraph3D({
     if (!cam || !ctrl) return;
     const dir = cam.position.clone().sub(ctrl.target);
     dir.multiplyScalar(factor);
-    const len = Math.max(20, Math.min(720, dir.length()));
+    const len = Math.max(22, Math.min(760, dir.length()));
     dir.setLength(len);
-    flyTargetRef.current = {
-      lookAt: ctrl.target.clone(),
-      pos: ctrl.target.clone().add(dir),
+    flightRef.current = {
+      startPos: cam.position.clone(),
+      startTarget: ctrl.target.clone(),
+      targetNodeId: null,
+      endTargetFallback: ctrl.target.clone(),
+      endPosFallback: ctrl.target.clone().add(dir),
+      distance: len,
+      arcLift: 0,
+      elapsed: 0,
+      duration: 0.45,
     };
   };
 
-  // Focus & zoom in big view whenever focusRequest changes (clicking ANY neuron or preset!)
   useEffect(() => {
     if (focusRequest) {
-      flyToNode(focusRequest.id, focusRequest.distance ?? 44);
+      startFlightToNode(focusRequest.id, focusRequest.distance ?? 42);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusRequest?.nonce, focusRequest?.id, focusRequest?.distance]);
 
-  // Reframe nicely when switching tabs
-  useEffect(() => {
-    if (!selectedId) {
-      resetCamera();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTab]);
-
-  // Keyboard Navigation: WASD / Arrow Keys / Q-E
+  // Keyboard navigation: WASD / Arrow Keys / Q-E
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       const k = e.key.toLowerCase();
       if (['w', 'a', 's', 'd', 'q', 'e', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
-        flyTargetRef.current = null;
+        flightRef.current = null;
         keysPressedRef.current.add(k);
       }
     };
@@ -586,25 +662,30 @@ export default function NeuralGraph3D({
     };
   }, []);
 
+  // Build scene per [state, activeTab, highlight...] — NOT selectedId!
+  // This guarantees clicking any star smoothly travels without EVER rebuilding/jumping!
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
     const scene = new THREE.Scene();
-    scene.fog = new THREE.FogExp2(0x03060f, 0.00125);
+    scene.fog = new THREE.FogExp2(0x02040a, 0.00095);
 
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
-    const camera = new THREE.PerspectiveCamera(46, width / height, 0.5, 2000);
+    const camera = new THREE.PerspectiveCamera(45, width / height, 0.5, 2400);
 
-    // Frame initial view around active tab graph
-    const box = new THREE.Box3();
-    positions.forEach((v) => box.expandByPoint(v));
-    const initCenter = positions.size > 0 ? box.getCenter(new THREE.Vector3()) : new THREE.Vector3();
-    const initSize = positions.size > 0 ? box.getSize(new THREE.Vector3()) : new THREE.Vector3(100, 100, 100);
-    const initDist = Math.min(440, Math.max(150, Math.max(initSize.x, initSize.y, initSize.z, 90) * 1.15));
-    camera.position.set(initCenter.x + initDist * 0.18, initCenter.y + initDist * 0.1, initCenter.z + initDist);
+    const initBox = new THREE.Box3();
+    basePositions.forEach((v) => initBox.expandByPoint(v));
+    const initSize = basePositions.size > 0 ? initBox.getSize(new THREE.Vector3()) : new THREE.Vector3(100, 100, 100);
+    const initDist = Math.min(480, Math.max(165, Math.max(initSize.x, initSize.y, initSize.z, 95) * 1.18));
+    camera.position.set(
+      centerOfGraph.x + initDist * 0.18,
+      centerOfGraph.y + initDist * 0.1,
+      centerOfGraph.z + initDist
+    );
     cameraRef.current = camera;
+    currentSpreadRef.current = 1.0;
 
     const renderer = new THREE.WebGLRenderer({
       antialias: true,
@@ -613,7 +694,7 @@ export default function NeuralGraph3D({
     });
     renderer.setSize(width, height);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.setClearColor(0x03060f, 1);
+    renderer.setClearColor(0x02040a, 1);
     container.appendChild(renderer.domElement);
 
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -621,42 +702,41 @@ export default function NeuralGraph3D({
     controls.dampingFactor = 0.055;
     controls.enablePan = true;
     controls.screenSpacePanning = true;
-    controls.minDistance = 18;
-    controls.maxDistance = 740;
-    // Two-finger pan & pinch zoom on mobile!
+    controls.minDistance = 20;
+    controls.maxDistance = 780;
     controls.touches = {
       ONE: THREE.TOUCH.ROTATE,
       TWO: THREE.TOUCH.DOLLY_PAN,
     };
-    controls.target.copy(initCenter);
+    controls.target.copy(centerOfGraph);
     controlsRef.current = controls;
 
-    const cancelFly = () => {
-      flyTargetRef.current = null;
+    const cancelFlight = () => {
+      flightRef.current = null;
     };
-    controls.addEventListener('start', cancelFly);
+    controls.addEventListener('start', cancelFlight);
 
-    // ---- Deep Background Cosmic Starfield ----
-    const starCount = 2600;
+    // ---- Deep Cosmic Starfield ----
+    const starCount = 2800;
     const starGeo = new THREE.BufferGeometry();
     const starPos = new Float32Array(starCount * 3);
     const starColors = new Float32Array(starCount * 3);
-    const palette = [
-      new THREE.Color('#F8E3A3'),
-      new THREE.Color('#93C5FD'),
+    const bgPalette = [
+      new THREE.Color('#FEF3C7'),
+      new THREE.Color('#BAE6FD'),
       new THREE.Color('#E2E8F0'),
-      new THREE.Color('#C4B5FD'),
-      new THREE.Color('#67E8F9'),
+      new THREE.Color('#DDD6FE'),
+      new THREE.Color('#A7F3D0'),
     ];
     for (let i = 0; i < starCount; i++) {
-      const r = 260 + Math.random() * 780;
+      const r = 320 + Math.random() * 980;
       const theta = Math.random() * Math.PI * 2;
       const phi = Math.acos(2 * Math.random() - 1);
       starPos[i * 3] = r * Math.sin(phi) * Math.cos(theta);
       starPos[i * 3 + 1] = r * Math.cos(phi);
       starPos[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
-      const col = palette[i % palette.length];
-      const dim = 0.35 + Math.random() * 0.65;
+      const col = bgPalette[i % bgPalette.length];
+      const dim = 0.28 + Math.random() * 0.72;
       starColors[i * 3] = col.r * dim;
       starColors[i * 3 + 1] = col.g * dim;
       starColors[i * 3 + 2] = col.b * dim;
@@ -664,54 +744,53 @@ export default function NeuralGraph3D({
     starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
     starGeo.setAttribute('color', new THREE.BufferAttribute(starColors, 3));
     const starMat = new THREE.PointsMaterial({
-      size: 1.35,
+      size: 1.4,
       vertexColors: true,
       transparent: true,
-      opacity: 0.7,
+      opacity: 0.72,
       depthWrite: false,
     });
     const bgStars = new THREE.Points(starGeo, starMat);
     scene.add(bgStars);
 
     const disposables: { dispose: () => void }[] = [];
-    const glowTexCache = new Map<string, THREE.CanvasTexture>();
-    const getGlowTex = (hex: string) => {
-      if (!glowTexCache.has(hex)) glowTexCache.set(hex, createStarGlowTexture(hex));
-      return glowTexCache.get(hex)!;
+    const starTexCache = new Map<string, THREE.CanvasTexture>();
+    const getSolarTex = (hex: string) => {
+      if (!starTexCache.has(hex)) starTexCache.set(hex, createSolarStarTexture(hex));
+      return starTexCache.get(hex)!;
     };
 
-    // ---- Neurons: Face Profile INSIDE luminous star + Sun-ray Heartbeat Aura for LIVING only ----
     const hitMeshes: THREE.Mesh[] = [];
-    const hitGeo = new THREE.SphereGeometry(4.4, 8, 8);
+    const hitGeo = new THREE.SphereGeometry(5.0, 8, 8);
     const hitMat = new THREE.MeshBasicMaterial({ visible: false });
     disposables.push(hitGeo, hitMat);
 
-    interface NeuronVisual {
-      halo: THREE.Sprite;
+    interface NeuronRuntime {
+      uuid: string;
+      basePos: THREE.Vector3;
+      currPos: THREE.Vector3;
+      picker: THREE.Mesh;
+      starHalo: THREE.Sprite;
       face: THREE.Sprite;
       sunRay?: THREE.Sprite;
-      baseHaloScale: number;
-      baseFaceScale: number;
-      baseHaloOpacity: number;
-      isLiving: boolean;
-      phase: number;
-    }
-    const visuals: NeuronVisual[] = [];
-
-    interface LabelGroup {
       nameSprite: THREE.Sprite;
       detailSprite: THREE.Sprite;
-      selectedCard?: THREE.Sprite;
+      cardSprite: THREE.Sprite;
+      baseHaloScale: number;
+      baseFaceScale: number;
+      isLiving: boolean;
       isImportant: boolean;
-      isSelected: boolean;
+      phase: number;
+      currDim: number;
     }
-    const labelGroups: LabelGroup[] = [];
+
+    const neurons: NeuronRuntime[] = [];
+    const neuronById = new Map<string, NeuronRuntime>();
 
     for (const p of state.persons) {
-      const pos = positions.get(p.uuid);
-      if (!pos) continue;
+      const basePos = basePositions.get(p.uuid);
+      if (!basePos) continue;
 
-      const isSelected = p.uuid === selectedId;
       const isHighlight = highlightPersonSet.has(p.uuid);
       const isLiving = p.status === 'ALIVE';
       const isIconic = [
@@ -726,191 +805,175 @@ export default function NeuralGraph3D({
         'pub-batbold',
         'pub-enkhjin',
       ].includes(p.uuid);
-      const hasDispute = p.claims.length > 1;
 
-      const starHex = isHighlight
-        ? '#38BDF8'
-        : hasDispute
-          ? '#FB7185'
-          : isLiving
-            ? '#34D399'
-            : ERA_META[p.era]?.color ?? '#E2B24A';
+      const starHex = getStarColor(p, isHighlight);
 
       // Invisible click/hover picker
       const picker = new THREE.Mesh(hitGeo, hitMat);
-      picker.position.copy(pos);
+      picker.position.copy(basePos);
       picker.userData = { person: p };
       scene.add(picker);
       hitMeshes.push(picker);
 
-      // Soft starlight bloom halo BEHIND the face portrait
+      // Blazing NASA-style Star/Sun Corona behind the face portrait
       const haloMat = new THREE.SpriteMaterial({
-        map: getGlowTex(starHex),
+        map: getSolarTex(starHex),
         transparent: true,
-        opacity: isSelected || isHighlight ? 0.92 : isIconic ? 0.78 : 0.62,
+        opacity: 0.96,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });
       disposables.push(haloMat);
-      const halo = new THREE.Sprite(haloMat);
-      halo.position.copy(pos);
-      const baseHaloScale = isSelected ? 22 : isHighlight ? 18 : isIconic ? 16 : isLiving ? 14 : 11.5;
-      halo.scale.set(baseHaloScale, baseHaloScale, 1);
-      halo.renderOrder = 1;
-      scene.add(halo);
+      const starHalo = new THREE.Sprite(haloMat);
+      starHalo.position.copy(basePos);
+      const baseHaloScale = isHighlight ? 28 : isIconic ? 25 : isLiving ? 22 : 18.5;
+      starHalo.scale.set(baseHaloScale, baseHaloScale, 1);
+      starHalo.renderOrder = 1;
+      scene.add(starHalo);
 
-      // Face portrait INSIDE the neuron star!
-      const initials = getDisplayName(p).slice(0, 1);
-      const faceTex = createNeuronFaceTexture(p.avatarUrl, starHex, initials);
+      // Centered face portrait softly melted INSIDE the blazing sun core (does NOT pump!)
+      const faceTex = createCenteredFaceTexture(p.avatarUrl, starHex, getDisplayName(p).slice(0, 1));
       disposables.push(faceTex);
       const faceMat = new THREE.SpriteMaterial({
         map: faceTex,
         transparent: true,
-        opacity: isSelected ? 1.0 : 0.95,
+        opacity: 0.96,
         depthWrite: false,
       });
       disposables.push(faceMat);
       const face = new THREE.Sprite(faceMat);
-      face.position.copy(pos);
-      const baseFaceScale = isSelected ? 8.2 : isIconic ? 6.6 : isLiving ? 6.2 : 4.9;
+      face.position.copy(basePos);
+      const baseFaceScale = isIconic ? 6.6 : isLiving ? 6.2 : 5.2;
       face.scale.set(baseFaceScale, baseFaceScale, 1);
       face.renderOrder = 4;
       scene.add(face);
 
-      // Living person irregular SUN-RAY heartbeat wave aura (ONLY for status === 'ALIVE'!)
+      // Organic Sun-Ray heartbeat wave ONLY on living people (neuron & face stay steady!)
       const phaseSeed = (p.uuid.charCodeAt(p.uuid.length - 1) % 13) * 0.31;
       let sunRay: THREE.Sprite | undefined;
       if (isLiving) {
-        const rayTex = createSunRayWaveTexture('#6EE7B7', phaseSeed * 10);
+        const rayTex = createSunRayWaveTexture(starHex, phaseSeed * 10);
         disposables.push(rayTex);
         const rayMat = new THREE.SpriteMaterial({
           map: rayTex,
           transparent: true,
-          opacity: 0.45,
+          opacity: 0.5,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
         });
         disposables.push(rayMat);
         sunRay = new THREE.Sprite(rayMat);
-        sunRay.position.copy(pos);
-        sunRay.scale.set(baseHaloScale * 1.15, baseHaloScale * 1.15, 1);
+        sunRay.position.copy(basePos);
+        sunRay.scale.set(baseHaloScale * 1.1, baseHaloScale * 1.1, 1);
         sunRay.renderOrder = 2;
         scene.add(sunRay);
       }
 
-      visuals.push({
-        halo,
-        face,
-        sunRay,
-        baseHaloScale,
-        baseFaceScale,
-        baseHaloOpacity: haloMat.opacity,
-        isLiving,
-        phase: phaseSeed,
-      });
-
-      // Progressive frameless labels (NO card box unless clicked/selected!)
-      const nameTex = createNameOnlyTexture(p, isSelected, isHighlight, activeTab === 'MONGOL');
-      const detailTex = createDetailTextTexture(p, isSelected, isHighlight);
-      disposables.push(nameTex, detailTex);
+      // Labels colored to MATCH the star/sun's color!
+      const nameTex = createNameTexture(p, starHex, activeTab === 'MONGOL');
+      const detailTex = createDetailTexture(p, starHex);
+      const cardTex = createBorderlessCardTexture(p, starHex);
+      disposables.push(nameTex, detailTex, cardTex);
 
       const nameMat = new THREE.SpriteMaterial({ map: nameTex, transparent: true, depthWrite: false, depthTest: false });
       const detailMat = new THREE.SpriteMaterial({ map: detailTex, transparent: true, depthWrite: false, depthTest: false });
-      disposables.push(nameMat, detailMat);
+      const cardMat = new THREE.SpriteMaterial({ map: cardTex, transparent: true, depthWrite: false, depthTest: false });
+      disposables.push(nameMat, detailMat, cardMat);
 
       const nameSprite = new THREE.Sprite(nameMat);
-      nameSprite.position.set(pos.x, pos.y - baseFaceScale * 0.78 - 2.0, pos.z);
-      nameSprite.scale.set(22, 4.1, 1);
+      nameSprite.scale.set(23, 3.8, 1);
       nameSprite.renderOrder = 10;
       nameSprite.visible = false;
       scene.add(nameSprite);
 
       const detailSprite = new THREE.Sprite(detailMat);
-      detailSprite.position.set(pos.x, pos.y - baseFaceScale * 0.85 - 3.1, pos.z);
-      detailSprite.scale.set(24, 6.3, 1);
+      detailSprite.scale.set(25, 6.2, 1);
       detailSprite.renderOrder = 11;
       detailSprite.visible = false;
       scene.add(detailSprite);
 
-      // Borderless detail card ONLY created and shown for the clicked/selected person!
-      let selectedCard: THREE.Sprite | undefined;
-      if (isSelected) {
-        const cardTex = createBorderlessCardTexture(p);
-        disposables.push(cardTex);
-        const cardMat = new THREE.SpriteMaterial({
-          map: cardTex,
-          transparent: true,
-          depthWrite: false,
-          depthTest: false,
-        });
-        disposables.push(cardMat);
-        selectedCard = new THREE.Sprite(cardMat);
-        selectedCard.position.set(pos.x, pos.y - baseFaceScale * 0.9 - 5.8, pos.z);
-        selectedCard.scale.set(28, 8.8, 1);
-        selectedCard.renderOrder = 25;
-        scene.add(selectedCard);
-      }
+      const cardSprite = new THREE.Sprite(cardMat);
+      cardSprite.scale.set(28, 8.8, 1);
+      cardSprite.renderOrder = 25;
+      cardSprite.visible = false;
+      scene.add(cardSprite);
 
-      labelGroups.push({
+      const runtime: NeuronRuntime = {
+        uuid: p.uuid,
+        basePos: basePos.clone(),
+        currPos: basePos.clone(),
+        picker,
+        starHalo,
+        face,
+        sunRay,
         nameSprite,
         detailSprite,
-        selectedCard,
-        isImportant: isSelected || isHighlight || isIconic || hasDispute || isLiving || Boolean(p.publicProfile?.isPublic),
-        isSelected,
-      });
+        cardSprite,
+        baseHaloScale,
+        baseFaceScale,
+        isLiving,
+        isImportant: isHighlight || isIconic || p.claims.length > 1 || isLiving || Boolean(p.publicProfile?.isPublic),
+        phase: phaseSeed,
+        currDim: 1.0,
+      };
+      neurons.push(runtime);
+      neuronById.set(p.uuid, runtime);
     }
 
-    // ---- Ultra-Thin Living Electric Synapse Wires (NO moving balls!) ----
-    const electricUniformsList: { uTime: { value: number } }[] = [];
+    // ---- Ultra-Thin Living Electric Synapse Wires (dynamically follow semantic zoom spread!) ----
+    interface FilamentRuntime {
+      parent: NeuronRuntime;
+      child: NeuronRuntime;
+      curveSide: number;
+      curveZ: number;
+      geometry: THREE.BufferGeometry;
+      uniforms: {
+        uTime: { value: number };
+        uSpeed: { value: number };
+        uPhase: { value: number };
+        uBaseOpacity: { value: number };
+        uDim: { value: number };
+        uColor: { value: THREE.Color };
+        uPulseColor: { value: THREE.Color };
+      };
+    }
+    const filaments: FilamentRuntime[] = [];
+    const SEGMENTS = 28;
+    const progressArr = new Float32Array(SEGMENTS + 1);
+    for (let k = 0; k <= SEGMENTS; k++) progressArr[k] = k / SEGMENTS;
 
     for (let i = 0; i < state.facts.length; i++) {
       const f = state.facts[i];
       if (f.status === 'ARCHIVED') continue;
-      const a = positions.get(f.parentId);
-      const b = positions.get(f.childId);
-      if (!a || !b) continue;
+      const pN = neuronById.get(f.parentId);
+      const cN = neuronById.get(f.childId);
+      if (!pN || !cN) continue;
 
       const isHighlight = highlightFactSet.has(f.factId);
       const isDisputed = f.status === 'DISPUTED';
-      const isPending = f.status === 'CONSENSUS_PENDING' || f.status === 'PROPOSED';
-
-      const mid = a.clone().lerp(b, 0.5);
-      const side = (i % 2 === 0 ? 1 : -1) * (3.0 + (i % 3) * 1.4);
-      mid.x += side;
-      mid.z += (i % 2 === 0 ? -1 : 1) * 2.8;
-      const curve = new THREE.QuadraticBezierCurve3(a, mid, b);
-
-      const segments = 36;
-      const pts = curve.getPoints(segments);
-      const progress = new Float32Array(pts.length);
-      for (let k = 0; k < pts.length; k++) progress[k] = k / segments;
-
-      const lineGeo = new THREE.BufferGeometry().setFromPoints(pts);
-      lineGeo.setAttribute('aProgress', new THREE.BufferAttribute(progress, 1));
-      disposables.push(lineGeo);
-
+      const parentObj = state.persons.find((x) => x.uuid === f.parentId);
       const baseHex = isHighlight
         ? '#38BDF8'
         : isDisputed
           ? '#FB7185'
-          : isPending
-            ? '#F59E0B'
-            : '#D9AE55';
-      const pulseHex = isHighlight
-        ? '#E0F2FE'
-        : isDisputed
-          ? '#FFE4E6'
-          : '#FFFBEB';
+          : parentObj
+            ? getStarColor(parentObj, false)
+            : '#F5C451';
+
+      const lineGeo = new THREE.BufferGeometry();
+      lineGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array((SEGMENTS + 1) * 3), 3));
+      lineGeo.setAttribute('aProgress', new THREE.BufferAttribute(progressArr, 1));
+      disposables.push(lineGeo);
 
       const uniforms = {
         uTime: { value: 0 },
-        uSpeed: { value: isHighlight ? 0.5 : isDisputed ? 0.34 : 0.2 + (i % 5) * 0.032 },
+        uSpeed: { value: isHighlight ? 0.52 : isDisputed ? 0.34 : 0.2 + (i % 5) * 0.032 },
         uPhase: { value: (i * 0.173) % 1 },
-        uBaseOpacity: { value: isHighlight ? 0.32 : isDisputed ? 0.2 : 0.095 },
+        uBaseOpacity: { value: isHighlight ? 0.3 : isDisputed ? 0.18 : 0.09 },
+        uDim: { value: 1.0 },
         uColor: { value: new THREE.Color(baseHex) },
-        uPulseColor: { value: new THREE.Color(pulseHex) },
+        uPulseColor: { value: new THREE.Color(starTextColor(baseHex, 0.72)) },
       };
-      electricUniformsList.push(uniforms);
 
       const lineMat = new THREE.ShaderMaterial({
         uniforms,
@@ -922,27 +985,45 @@ export default function NeuralGraph3D({
       });
       disposables.push(lineMat);
       scene.add(new THREE.Line(lineGeo, lineMat));
+
+      filaments.push({
+        parent: pN,
+        child: cN,
+        curveSide: (i % 2 === 0 ? 1 : -1) * (3.2 + (i % 3) * 1.4),
+        curveZ: (i % 2 === 0 ? -1 : 1) * 2.8,
+        geometry: lineGeo,
+        uniforms,
+      });
     }
 
-    // ---- Spouse links (delicate dashed whisper filaments) ----
+    // ---- Spouse whisper lines ----
+    interface SpouseLineRuntime {
+      a: NeuronRuntime;
+      b: NeuronRuntime;
+      line: THREE.Line;
+      mat: THREE.LineDashedMaterial;
+      geo: THREE.BufferGeometry;
+    }
+    const spouseLines: SpouseLineRuntime[] = [];
     for (const sp of state.spouses) {
-      const a = positions.get(sp.personAId);
-      const b = positions.get(sp.personBId);
+      const a = neuronById.get(sp.personAId);
+      const b = neuronById.get(sp.personBId);
       if (!a || !b) continue;
-      const sGeo = new THREE.BufferGeometry().setFromPoints([a, b]);
-      const sMat = new THREE.LineDashedMaterial({
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
+      const mat = new THREE.LineDashedMaterial({
         color: 0xf472b6,
-        dashSize: 1.4,
-        gapSize: 1.6,
+        dashSize: 1.5,
+        gapSize: 1.8,
         transparent: true,
-        opacity: 0.22,
+        opacity: 0.24,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });
-      disposables.push(sGeo, sMat);
-      const line = new THREE.Line(sGeo, sMat);
-      line.computeLineDistances();
+      disposables.push(geo, mat);
+      const line = new THREE.Line(geo, mat);
       scene.add(line);
+      spouseLines.push({ a, b, line, mat, geo });
     }
 
     // ---- Raycasting ----
@@ -979,9 +1060,8 @@ export default function NeuralGraph3D({
       if (moved > 5) return;
       const hit = getHitPerson(e.clientX, e.clientY);
       if (hit) {
-        // Clicking ANY neuron centers it & zooms smoothly in big view + opens borderless card!
         onSelectRef.current(hit.uuid);
-        flyToNode(hit.uuid, 44);
+        startFlightToNode(hit.uuid, 42);
       }
     };
 
@@ -1007,13 +1087,71 @@ export default function NeuralGraph3D({
     const rightVec = new THREE.Vector3();
     const upVec = new THREE.Vector3();
     const panDelta = new THREE.Vector3();
+    const tempEndTarget = new THREE.Vector3();
+    const tempEndPos = new THREE.Vector3();
+    const tempMid = new THREE.Vector3();
+    const tempCurvePt = new THREE.Vector3();
 
     const animate = () => {
       rafId = requestAnimationFrame(animate);
       const dt = Math.min(clock.getDelta(), 0.05);
       const elapsed = clock.getElapsedTime();
 
-      // WASD / Arrow Keys / Q-E & Mobile D-pad continuous smooth panning
+      // 1. Smooth semantic zoom expansion (zooming in spreads people gracefully farther apart!)
+      const distNow = camera.position.distanceTo(controls.target);
+      const targetSpread = THREE.MathUtils.clamp(
+        THREE.MathUtils.mapLinear(distNow, 260, 42, 1.0, 2.05),
+        1.0,
+        2.05
+      );
+      currentSpreadRef.current = THREE.MathUtils.lerp(currentSpreadRef.current, targetSpread, 0.07);
+      const spread = currentSpreadRef.current;
+
+      // Update every neuron's expanded position
+      for (const n of neurons) {
+        n.currPos.x = centerOfGraph.x + (n.basePos.x - centerOfGraph.x) * spread;
+        n.currPos.y = centerOfGraph.y + (n.basePos.y - centerOfGraph.y) * spread;
+        n.currPos.z = centerOfGraph.z + (n.basePos.z - centerOfGraph.z) * spread;
+
+        n.picker.position.copy(n.currPos);
+        n.starHalo.position.copy(n.currPos);
+        n.face.position.copy(n.currPos);
+        if (n.sunRay) n.sunRay.position.copy(n.currPos);
+
+        n.nameSprite.position.set(n.currPos.x, n.currPos.y - n.baseFaceScale * 0.72 - 2.1, n.currPos.z);
+        n.detailSprite.position.set(n.currPos.x, n.currPos.y - n.baseFaceScale * 0.8 - 3.2, n.currPos.z);
+        n.cardSprite.position.set(n.currPos.x, n.currPos.y - n.baseFaceScale * 0.9 - 6.0, n.currPos.z);
+      }
+
+      // 2. Smooth curved cinematic camera travel flight (never snaps!)
+      const fl = flightRef.current;
+      if (fl) {
+        fl.elapsed += dt;
+        const rawT = Math.min(1, fl.elapsed / fl.duration);
+        const k = easeInOutCubic(rawT);
+
+        if (fl.targetNodeId && neuronById.has(fl.targetNodeId)) {
+          tempEndTarget.copy(neuronById.get(fl.targetNodeId)!.currPos);
+          tempEndPos.set(
+            tempEndTarget.x + fl.distance * 0.12,
+            tempEndTarget.y + fl.distance * 0.06,
+            tempEndTarget.z + fl.distance
+          );
+        } else {
+          tempEndTarget.copy(fl.endTargetFallback ?? controls.target);
+          tempEndPos.copy(fl.endPosFallback ?? camera.position);
+        }
+
+        const arc = Math.sin(rawT * Math.PI) * fl.arcLift;
+        controls.target.lerpVectors(fl.startTarget, tempEndTarget, k);
+        camera.position.lerpVectors(fl.startPos, tempEndPos, k);
+        camera.position.y += arc * 0.25;
+        camera.position.z += arc;
+
+        if (rawT >= 1) flightRef.current = null;
+      }
+
+      // 3. WASD / Arrow Keys / Q-E & Mobile D-pad continuous smooth panning
       const keys = keysPressedRef.current;
       const mob = mobileMoveRef.current;
       let moveX = mob.x;
@@ -1027,8 +1165,7 @@ export default function NeuralGraph3D({
       if (keys.has('q')) moveZ += 1;
 
       if (moveX !== 0 || moveY !== 0 || moveZ !== 0) {
-        const distNow = camera.position.distanceTo(controls.target);
-        const speed = Math.max(45, distNow * 0.9) * dt;
+        const speed = Math.max(48, distNow * 0.92) * dt;
         camera.getWorldDirection(forwardVec);
         rightVec.crossVectors(forwardVec, camera.up).normalize();
         upVec.copy(camera.up).normalize();
@@ -1040,72 +1177,108 @@ export default function NeuralGraph3D({
         controls.target.add(panDelta);
       }
 
-      if (flyTargetRef.current) {
-        camera.position.lerp(flyTargetRef.current.pos, 0.068);
-        controls.target.lerp(flyTargetRef.current.lookAt, 0.078);
-        if (camera.position.distanceTo(flyTargetRef.current.pos) < 1.0) {
-          flyTargetRef.current = null;
-        }
-      }
-
       controls.update();
 
-      // LOD: pure starfield -> frameless pointer names -> frameless detail text
-      // (Borderless detail CARD appears ONLY for the clicked/selected person!)
-      const dist = camera.position.distanceTo(controls.target);
-      const nextLod: LodMode = dist > 330 ? 'STARS' : dist > 140 ? 'NAMES' : 'DETAILS';
+      // 4. LOD calculation
+      const nextLod: LodMode = distNow > 340 ? 'STARS' : distNow > 130 ? 'NAMES' : 'DETAILS';
       if (nextLod !== currentLod) {
         currentLod = nextLod;
         setLod(nextLod);
         onLodRef.current?.(nextLod);
       }
 
-      for (const grp of labelGroups) {
-        if (grp.isSelected && grp.selectedCard) {
-          // Only clicked neuron displays the borderless detail card!
-          grp.nameSprite.visible = false;
-          grp.detailSprite.visible = false;
-          grp.selectedCard.visible = true;
-        } else if (nextLod === 'STARS') {
-          grp.nameSprite.visible = false;
-          grp.detailSprite.visible = false;
-        } else if (nextLod === 'NAMES') {
-          grp.nameSprite.visible = grp.isImportant || dist < 260;
-          grp.detailSprite.visible = false;
-        } else {
-          grp.nameSprite.visible = false;
-          grp.detailSprite.visible = true;
+      // 5. Dynamic smooth focus dimming when a person is selected!
+      const selId = selectedIdRef.current;
+      const activeNeighbors = selId ? neighborsRef.current.get(selId) : undefined;
+
+      for (const n of neurons) {
+        const isSel = selId === n.uuid;
+        const isNeighbor = Boolean(activeNeighbors?.has(n.uuid));
+        const dimTarget = !selId ? 1.0 : isSel ? 1.0 : isNeighbor ? 0.56 : 0.14;
+        n.currDim = THREE.MathUtils.lerp(n.currDim, dimTarget, 0.085);
+
+        // Star halo stays steady in scale (NO core pumping!); only living sun-ray waves beat!
+        const selHaloBoost = isSel ? 1.32 : 1.0;
+        const selFaceBoost = isSel ? 1.35 : 1.0;
+        n.starHalo.scale.set(n.baseHaloScale * selHaloBoost, n.baseHaloScale * selHaloBoost, 1);
+        n.starHalo.material.opacity = (isSel ? 1.0 : 0.9) * n.currDim;
+
+        n.face.scale.set(n.baseFaceScale * selFaceBoost, n.baseFaceScale * selFaceBoost, 1);
+        n.face.material.opacity = 0.96 * n.currDim;
+
+        // Heartbeat animates ONLY the sun-ray glow aura!
+        if (n.sunRay) {
+          const beat = heartbeatWave(elapsed, n.phase);
+          const period = 1.45;
+          const u = ((elapsed + n.phase) % period) / period;
+          const rayScale = n.baseHaloScale * (0.72 + u * 1.55) * selHaloBoost;
+          n.sunRay.scale.set(rayScale, rayScale, 1);
+          n.sunRay.material.rotation = elapsed * 0.1 + n.phase;
+          n.sunRay.material.opacity = Math.max(0, (1 - u) * (0.62 * beat + 0.16)) * n.currDim;
         }
-      }
 
-      // Living heartbeat sun-ray aura pulse ONLY on ALIVE people; deceased stay completely still!
-      for (const v of visuals) {
-        if (v.isLiving) {
-          const beat = heartbeatWave(elapsed, v.phase);
-          const haloMult = 1 + beat * 0.42;
-          v.halo.scale.set(v.baseHaloScale * haloMult, v.baseHaloScale * haloMult, 1);
-          v.halo.material.opacity = Math.min(1, v.baseHaloOpacity * (0.76 + beat * 0.42));
-
-          const faceMult = 1 + beat * 0.1;
-          v.face.scale.set(v.baseFaceScale * faceMult, v.baseFaceScale * faceMult, 1);
-
-          if (v.sunRay) {
-            const period = 1.4;
-            const u = ((elapsed + v.phase) % period) / period;
-            const rayScale = v.baseHaloScale * (0.72 + u * 1.65);
-            v.sunRay.scale.set(rayScale, rayScale, 1);
-            v.sunRay.material.rotation = elapsed * 0.14 + v.phase;
-            v.sunRay.material.opacity = Math.max(0, (1 - u) * (0.58 * beat + 0.18));
+        // Progressive frameless labels vs selected-only borderless card
+        if (isSel) {
+          n.nameSprite.visible = false;
+          n.detailSprite.visible = false;
+          n.cardSprite.visible = true;
+          n.cardSprite.material.opacity = THREE.MathUtils.lerp(n.cardSprite.material.opacity, 1.0, 0.12);
+        } else {
+          n.cardSprite.visible = false;
+          if (nextLod === 'STARS') {
+            n.nameSprite.visible = false;
+            n.detailSprite.visible = false;
+          } else if (nextLod === 'NAMES') {
+            n.nameSprite.visible = n.isImportant || distNow < 270;
+            n.nameSprite.material.opacity = n.currDim * 0.95;
+            n.detailSprite.visible = false;
+          } else {
+            n.nameSprite.visible = false;
+            n.detailSprite.visible = true;
+            n.detailSprite.material.opacity = n.currDim * 0.95;
           }
         }
       }
 
-      // Electric plasma flowing silently along the ultra-thin wires
-      for (const u of electricUniformsList) {
-        u.uTime.value = elapsed;
+      // 6. Update ultra-thin electric filament curves to follow expanded neuron positions + focus dimming
+      for (const flm of filaments) {
+        flm.uniforms.uTime.value = elapsed;
+        const connectedToSel = selId && (flm.parent.uuid === selId || flm.child.uuid === selId);
+        const dimTarget = !selId ? 1.0 : connectedToSel ? 1.45 : 0.12;
+        flm.uniforms.uDim.value = THREE.MathUtils.lerp(flm.uniforms.uDim.value, dimTarget, 0.085);
+
+        const a = flm.parent.currPos;
+        const b = flm.child.currPos;
+        tempMid.lerpVectors(a, b, 0.5);
+        tempMid.x += flm.curveSide * spread * 0.7;
+        tempMid.z += flm.curveZ * spread * 0.7;
+
+        const attr = flm.geometry.getAttribute('position') as THREE.BufferAttribute;
+        for (let k = 0; k <= SEGMENTS; k++) {
+          const t = k / SEGMENTS;
+          const inv = 1 - t;
+          tempCurvePt.set(
+            inv * inv * a.x + 2 * inv * t * tempMid.x + t * t * b.x,
+            inv * inv * a.y + 2 * inv * t * tempMid.y + t * t * b.y,
+            inv * inv * a.z + 2 * inv * t * tempMid.z + t * t * b.z
+          );
+          attr.setXYZ(k, tempCurvePt.x, tempCurvePt.y, tempCurvePt.z);
+        }
+        attr.needsUpdate = true;
       }
 
-      bgStars.rotation.y = elapsed * 0.003;
+      // 7. Update spouse whisper lines
+      for (const sp of spouseLines) {
+        const attr = sp.geo.getAttribute('position') as THREE.BufferAttribute;
+        attr.setXYZ(0, sp.a.currPos.x, sp.a.currPos.y, sp.a.currPos.z);
+        attr.setXYZ(1, sp.b.currPos.x, sp.b.currPos.y, sp.b.currPos.z);
+        attr.needsUpdate = true;
+        sp.line.computeLineDistances();
+        const linked = selId && (sp.a.uuid === selId || sp.b.uuid === selId);
+        sp.mat.opacity = !selId ? 0.24 : linked ? 0.65 : 0.05;
+      }
+
+      bgStars.rotation.y = elapsed * 0.0025;
       renderer.render(scene, camera);
     };
 
@@ -1114,12 +1287,12 @@ export default function NeuralGraph3D({
     return () => {
       cancelAnimationFrame(rafId);
       window.removeEventListener('resize', handleResize);
-      controls.removeEventListener('start', cancelFly);
+      controls.removeEventListener('start', cancelFlight);
       renderer.domElement.removeEventListener('pointermove', handlePointerMove);
       renderer.domElement.removeEventListener('pointerdown', handlePointerDown);
       renderer.domElement.removeEventListener('pointerup', handlePointerUp);
       controls.dispose();
-      glowTexCache.forEach((t) => t.dispose());
+      starTexCache.forEach((t) => t.dispose());
       disposables.forEach((d) => d.dispose());
       starGeo.dispose();
       starMat.dispose();
@@ -1128,7 +1301,9 @@ export default function NeuralGraph3D({
         container.removeChild(renderer.domElement);
       }
     };
-  }, [state, activeTab, selectedId, positions, highlightPersonSet, highlightFactSet]);
+    // NOTE: selectedId intentionally NOT in deps so clicking stars flies smoothly with zero scene teardown!
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state, activeTab, basePositions, centerOfGraph, highlightPersonSet, highlightFactSet]);
 
   const lodMeta = LOD_LABEL[lod];
 
@@ -1136,10 +1311,11 @@ export default function NeuralGraph3D({
     activeTab === 'ALTAN_URAG'
       ? [
           { id: 'borte-chino', label: 'Бөртэ Чоно' },
+          { id: 'borte-ujin', label: 'Бөртэ Үжин' },
           { id: 'chinggis', label: 'Чингис хаан' },
+          { id: 'chagatai', label: 'Цагадай' },
           { id: 'mongke', label: 'Мөнх хаан' },
           { id: 'kublai', label: 'Хубилай' },
-          { id: 'dayan-khan', label: 'Даян хаан' },
           { id: 'ligden-khan', label: 'Лигдэн хаан' },
         ]
       : activeTab === 'MANAI_UDAM'
@@ -1152,7 +1328,7 @@ export default function NeuralGraph3D({
         : [
             { id: 'pub-batbold', label: 'Батболд (Найз)' },
             { id: 'pub-enkhjin', label: 'Энхжин (Найз)' },
-            { id: 'pub-tuguldur', label: 'Төгөлдөр (МУИС)' },
+            { id: 'pub-tuguldur', label: 'Төгөлдөр' },
             { id: 'pub-nomin', label: 'Номин' },
           ];
 
@@ -1167,16 +1343,17 @@ export default function NeuralGraph3D({
       {/* Borderless Hover Tooltip */}
       {hoverInfo && (
         <div
-          className="pointer-events-none fixed z-30 flex max-w-xs items-center gap-2.5 rounded-2xl bg-[#050914]/78 px-3 py-2 shadow-2xl backdrop-blur-md"
+          className="pointer-events-none fixed z-30 flex max-w-xs items-center gap-2.5 rounded-2xl bg-[#040812]/78 px-3 py-2 shadow-2xl backdrop-blur-md"
           style={{ left: hoverInfo.x + 16, top: hoverInfo.y + 16 }}
         >
-          <img
-            src={hoverInfo.person.avatarUrl}
-            alt=""
-            className="h-8 w-8 rounded-full object-cover"
-          />
+          <img src={hoverInfo.person.avatarUrl} alt="" className="h-8 w-8 rounded-full object-cover" />
           <div>
-            <p className="text-xs font-semibold text-white">{getDisplayName(hoverInfo.person)}</p>
+            <p
+              className="text-xs font-semibold"
+              style={{ color: starTextColor(getStarColor(hoverInfo.person, false), 0.3) }}
+            >
+              {getDisplayName(hoverInfo.person)}
+            </p>
             <p className="text-[10px] text-slate-300">
               {getPrimaryClaim(hoverInfo.person)?.clanName} • {formatPersonYears(hoverInfo.person)}
               {hoverInfo.person.status === 'ALIVE' ? ' • Амьд' : ''}
@@ -1193,7 +1370,7 @@ export default function NeuralGraph3D({
               key={preset.id}
               onClick={() => {
                 onSelectPerson(preset.id);
-                flyToNode(preset.id, 44);
+                startFlightToNode(preset.id, 42);
               }}
               className={`pointer-events-auto rounded-xl px-2.5 py-1.5 text-xs font-medium transition ${
                 selectedId === preset.id
@@ -1207,7 +1384,7 @@ export default function NeuralGraph3D({
         </div>
       )}
 
-      {/* Mobile Floating D-Pad Navigation Buttons (for touch screens) */}
+      {/* Mobile Floating D-Pad Navigation Buttons */}
       {!tourActive && (
         <div className="absolute bottom-5 left-4 z-20 grid grid-cols-3 gap-1 rounded-2xl bg-[#070c18]/72 p-1.5 backdrop-blur-lg md:hidden">
           <div />
@@ -1271,21 +1448,21 @@ export default function NeuralGraph3D({
         <div className="flex items-center gap-1 rounded-xl glass-panel p-1">
           <button
             title="Ойртуулах"
-            onClick={() => zoomBy(0.66)}
+            onClick={() => zoomBy(0.64)}
             className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10 hover:text-white"
           >
             <Plus className="h-4 w-4" />
           </button>
           <button
             title="Холдуулах"
-            onClick={() => zoomBy(1.48)}
+            onClick={() => zoomBy(1.5)}
             className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10 hover:text-white"
           >
             <Minus className="h-4 w-4" />
           </button>
           <button
-            title="Сонгосон хүн рүү төвлөрүүлэх"
-            onClick={() => (selectedId ? flyToNode(selectedId, 44) : resetCamera())}
+            title="Сонгосон од руу төвлөрүүлэх"
+            onClick={() => (selectedId ? startFlightToNode(selectedId, 42) : resetCamera())}
             className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10 hover:text-white"
           >
             <Focus className="h-4 w-4" />
@@ -1303,7 +1480,7 @@ export default function NeuralGraph3D({
       {/* Subtle Bottom-Left Hint */}
       <div className="pointer-events-none absolute bottom-4 left-4 z-20 hidden items-center gap-2 rounded-xl bg-black/30 px-3 py-1.5 text-[11px] text-slate-400 backdrop-blur-md lg:flex">
         <Compass className="h-3.5 w-3.5 text-altan-400" />
-        WASD / Сум товчоор шилжих • Од дээр дарж төвлөрүүлэн дэлгэрэнгүй харах
+        WASD / Сум товчоор шилжих • Од дарж гөлгөр аялах • Ойртох тутам зай тэлнэ
       </div>
     </div>
   );
