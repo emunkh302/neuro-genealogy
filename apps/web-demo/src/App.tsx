@@ -660,7 +660,7 @@ export default function App() {
           <div className="flex items-center gap-0.5 rounded-2xl glass-panel p-1">
             {[
               { key: 'ALTAN_URAG' as MainTab, label: 'Алтан ураг', icon: Crown },
-              { key: 'MANAI_UDAM' as MainTab, label: 'Манай удам', icon: Home },
+              { key: 'MANAI_UDAM' as MainTab, label: 'Манайхан', icon: Home },
               { key: 'MONGOL' as MainTab, label: 'Монгол', icon: Globe2 },
             ].map((t) => {
               const Icon = t.icon;
