@@ -51,9 +51,7 @@ const LOD_LABEL: Record<LodMode, { title: string; subtitle: string; color: strin
 function getStarColor(p: MasterPerson, isHighlighted: boolean): string {
   if (isHighlighted) return '#38BDF8';
   if (p.customColor) return p.customColor;
-  if (p.claims.length > 1) return '#FB7185';
-  if (p.status === 'ALIVE') return '#34D399';
-  return ERA_META[p.era]?.color ?? '#F5C451';
+  return '#FFFFFF';
 }
 
 function hexToRgba(hex: string, alpha: number): string {
@@ -143,9 +141,13 @@ function computeBasePositions(state: GenealogyGraphState, activeTab: MainTab): M
   return pos;
 }
 
-// Futuristic Galaxy-Neuron Soma texture with recursive biological dendrites & volumetric plasma core
-// (Replaces flat circular bubbles & rigid anime crosses — pure sci-fi neural cosmos!)
-function createGalaxyNeuronTexture(hexColor: string, seedNum: number): THREE.CanvasTexture {
+// Minimal, serene galaxy-neuron soma whose subtle tendril count matches the person's connection count.
+// 0 links = pure smooth white star orb; 1..8+ links = proportionally gentle curved tendrils (never spiky/busy!).
+function createGalaxyNeuronTexture(
+  hexColor: string,
+  connectionCount: number,
+  seedNum: number
+): THREE.CanvasTexture {
   const size = 512;
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -153,122 +155,64 @@ function createGalaxyNeuronTexture(hexColor: string, seedNum: number): THREE.Can
   const ctx = canvas.getContext('2d')!;
   const c = size / 2;
 
-  // Deterministic pseudo-random helper per neuron
   let s = (Math.abs(Math.floor(seedNum * 9973)) + 1337) >>> 0;
   const rand = () => {
     s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
     return s / 4294967296;
   };
 
-  // 1. Deep silky volumetric nebula haze (ultra-smooth exponential falloff, ZERO bubble ring!)
-  const haze = ctx.createRadialGradient(c, c, 0, c, c, c * 0.96);
-  haze.addColorStop(0.0, 'rgba(255,255,255,0.95)');
-  haze.addColorStop(0.045, hexToRgba(hexColor, 0.92));
-  haze.addColorStop(0.11, hexToRgba(hexColor, 0.56));
-  haze.addColorStop(0.24, hexToRgba(hexColor, 0.20));
-  haze.addColorStop(0.45, hexToRgba(hexColor, 0.065));
-  haze.addColorStop(0.75, hexToRgba(hexColor, 0.018));
+  // 1. Silky volumetric starlight cloud (smooth exponential falloff, zero hard ring!)
+  const haze = ctx.createRadialGradient(c, c, 0, c, c, c * 0.92);
+  haze.addColorStop(0.0, 'rgba(255,255,255,1.0)');
+  haze.addColorStop(0.05, hexToRgba(hexColor, 0.92));
+  haze.addColorStop(0.13, hexToRgba(hexColor, 0.45));
+  haze.addColorStop(0.28, hexToRgba(hexColor, 0.14));
+  haze.addColorStop(0.55, hexToRgba(hexColor, 0.04));
   haze.addColorStop(1.0, 'rgba(0,0,0,0)');
   ctx.fillStyle = haze;
   ctx.fillRect(0, 0, size, size);
 
-  // 2. Recursive organic branching biological dendrites radiating from the soma
-  const drawBranch = (
-    x0: number,
-    y0: number,
-    angle: number,
-    length: number,
-    width: number,
-    depth: number
-  ) => {
-    if (depth <= 0 || length < 10) return;
+  // 2. Smooth delicate curved tendrils — EXACT count driven by connectionCount (capped gently at 8)
+  const tendrilCount = Math.min(8, Math.max(0, connectionCount));
+  for (let i = 0; i < tendrilCount; i++) {
+    const baseAngle =
+      (i / tendrilCount) * Math.PI * 2 + seedNum * 0.45 + (rand() - 0.5) * 0.22;
+    const len = 62 + Math.min(48, tendrilCount * 6) + rand() * 18;
+    const bend = (rand() - 0.5) * 0.42;
 
-    const bend = (rand() - 0.5) * 0.65;
-    const midLen = length * 0.52;
-    const cx = x0 + Math.cos(angle + bend * 0.5) * midLen;
-    const cy = y0 + Math.sin(angle + bend * 0.5) * midLen;
-    const x1 = x0 + Math.cos(angle + bend) * length;
-    const y1 = y0 + Math.sin(angle + bend) * length;
+    const x0 = c + Math.cos(baseAngle) * 18;
+    const y0 = c + Math.sin(baseAngle) * 18;
+    const mx = c + Math.cos(baseAngle + bend) * (len * 0.56);
+    const my = c + Math.sin(baseAngle + bend) * (len * 0.56);
+    const x1 = c + Math.cos(baseAngle + bend * 0.7) * len;
+    const y1 = c + Math.sin(baseAngle + bend * 0.7) * len;
 
     const grad = ctx.createLinearGradient(x0, y0, x1, y1);
-    grad.addColorStop(0, hexToRgba(depth >= 3 ? '#FFFFFF' : hexColor, 0.42 + depth * 0.14));
-    grad.addColorStop(0.5, hexToRgba(hexColor, 0.26 + depth * 0.08));
-    grad.addColorStop(1, hexToRgba(hexColor, 0.02));
+    grad.addColorStop(0.0, hexToRgba(hexColor, 0.42));
+    grad.addColorStop(0.45, hexToRgba(hexColor, 0.18));
+    grad.addColorStop(1.0, 'rgba(0,0,0,0)');
 
     ctx.save();
     ctx.beginPath();
     ctx.moveTo(x0, y0);
-    ctx.quadraticCurveTo(cx, cy, x1, y1);
+    ctx.quadraticCurveTo(mx, my, x1, y1);
     ctx.strokeStyle = grad;
-    ctx.lineWidth = width;
+    ctx.lineWidth = 1.45;
     ctx.lineCap = 'round';
     ctx.shadowColor = hexColor;
-    ctx.shadowBlur = width * 3.8 + 4;
+    ctx.shadowBlur = 8;
     ctx.stroke();
-
-    // Faint synaptic micro-node spark at branch fork
-    if (depth >= 2 && rand() > 0.35) {
-      const sg = ctx.createRadialGradient(x1, y1, 0, x1, y1, 4.5);
-      sg.addColorStop(0, 'rgba(255,255,255,0.75)');
-      sg.addColorStop(0.4, hexToRgba(hexColor, 0.4));
-      sg.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = sg;
-      ctx.beginPath();
-      ctx.arc(x1, y1, 4.5, 0, Math.PI * 2);
-      ctx.fill();
-    }
     ctx.restore();
-
-    const subCount = depth === 3 ? 2 : rand() > 0.45 ? 2 : 1;
-    for (let k = 0; k < subCount; k++) {
-      const spread = (k === 0 ? -1 : 1) * (0.28 + rand() * 0.44);
-      drawBranch(
-        x1,
-        y1,
-        angle + bend + spread,
-        length * (0.58 + rand() * 0.22),
-        Math.max(0.5, width * 0.56),
-        depth - 1
-      );
-    }
-  };
-
-  const mainDendrites = 8 + Math.floor(rand() * 4);
-  for (let i = 0; i < mainDendrites; i++) {
-    const baseAngle = (i / mainDendrites) * Math.PI * 2 + (rand() - 0.5) * 0.35;
-    const baseLen = 58 + rand() * 46;
-    const startR = 14 + rand() * 6;
-    drawBranch(
-      c + Math.cos(baseAngle) * startR,
-      c + Math.sin(baseAngle) * startR,
-      baseAngle,
-      baseLen,
-      2.2 + rand() * 1.1,
-      3
-    );
   }
 
-  // 3. Scattered cosmic synapse stardust specks floating around the neuron cloud
-  for (let i = 0; i < 42; i++) {
-    const ang = rand() * Math.PI * 2;
-    const dist = 26 + Math.pow(rand(), 0.75) * 195;
-    const px = c + Math.cos(ang) * dist;
-    const py = c + Math.sin(ang) * dist;
-    const pr = 0.8 + rand() * 2.1;
-    ctx.fillStyle = i % 3 === 0 ? `rgba(255,255,255,${0.25 + rand() * 0.5})` : hexToRgba(hexColor, 0.22 + rand() * 0.45);
-    ctx.beginPath();
-    ctx.arc(px, py, pr, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // 4. Tiny blazing singularity core in the dead center (gives real galaxy-star radiance!)
-  const core = ctx.createRadialGradient(c, c, 0, c, c, 28);
-  core.addColorStop(0.0, 'rgba(255,255,255,1)');
-  core.addColorStop(0.28, hexToRgba(hexColor, 0.85));
+  // 3. Soft pinpoint core glow
+  const core = ctx.createRadialGradient(c, c, 0, c, c, 34);
+  core.addColorStop(0.0, 'rgba(255,255,255,1.0)');
+  core.addColorStop(0.32, hexToRgba(hexColor, 0.72));
   core.addColorStop(1.0, 'rgba(0,0,0,0)');
   ctx.fillStyle = core;
   ctx.beginPath();
-  ctx.arc(c, c, 28, 0, Math.PI * 2);
+  ctx.arc(c, c, 34, 0, Math.PI * 2);
   ctx.fill();
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -276,7 +220,7 @@ function createGalaxyNeuronTexture(hexColor: string, seedNum: number): THREE.Can
   return tex;
 }
 
-// Organic wispy electric dendrite firing wave for LIVING people ONLY (zero straight spokes or flat circles!)
+// Gentle, serene bio-electric aura wave for LIVING people ONLY (minimal soft glow — never spiky!)
 function createDendritePulseTexture(hexColor: string, seedNum: number): THREE.CanvasTexture {
   const size = 512;
   const canvas = document.createElement('canvas');
@@ -285,51 +229,27 @@ function createDendritePulseTexture(hexColor: string, seedNum: number): THREE.Ca
   const ctx = canvas.getContext('2d')!;
   const c = size / 2;
 
-  let s = (Math.abs(Math.floor(seedNum * 7919)) + 4099) >>> 0;
-  const rand = () => {
-    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
-    return s / 4294967296;
-  };
-
-  // Faint irregular wavy bio-electric corona wisps
-  const wispCount = 16;
-  for (let i = 0; i < wispCount; i++) {
-    const a = (i / wispCount) * Math.PI * 2 + (rand() - 0.5) * 0.25;
-    const r0 = 32 + rand() * 14;
-    const r1 = 120 + rand() * 115;
-    const bend = (rand() - 0.5) * 0.55;
-    const mx = c + Math.cos(a + bend) * ((r0 + r1) * 0.52);
-    const my = c + Math.sin(a + bend) * ((r0 + r1) * 0.52);
-    const x0 = c + Math.cos(a) * r0;
-    const y0 = c + Math.sin(a) * r0;
-    const x1 = c + Math.cos(a + bend * 0.8) * r1;
-    const y1 = c + Math.sin(a + bend * 0.8) * r1;
-
-    const grad = ctx.createLinearGradient(x0, y0, x1, y1);
-    grad.addColorStop(0, hexToRgba(hexColor, 0.72));
-    grad.addColorStop(0.45, hexToRgba(hexColor, 0.3));
-    grad.addColorStop(1, 'rgba(0,0,0,0)');
-
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(x0, y0);
-    ctx.quadraticCurveTo(mx, my, x1, y1);
-    ctx.strokeStyle = grad;
-    ctx.lineWidth = 1.6 + rand() * 1.4;
-    ctx.lineCap = 'round';
-    ctx.shadowColor = hexColor;
-    ctx.shadowBlur = 14;
-    ctx.stroke();
-    ctx.restore();
+  // Soft uneven organic luminous cloud (gentle breathing solar corona wave)
+  const pts = 72;
+  ctx.beginPath();
+  for (let i = 0; i <= pts; i++) {
+    const a = (i / pts) * Math.PI * 2;
+    const r =
+      c * (0.48 + 0.08 * Math.sin(a * 5 + seedNum) + 0.05 * Math.cos(a * 8 - seedNum * 1.4));
+    const x = c + Math.cos(a) * r;
+    const y = c + Math.sin(a) * r;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
   }
+  ctx.closePath();
 
-  // Soft nebula breath around the dendrite burst
-  const breath = ctx.createRadialGradient(c, c, 24, c, c, c * 0.78);
-  breath.addColorStop(0, hexToRgba(hexColor, 0.35));
-  breath.addColorStop(0.45, hexToRgba(hexColor, 0.14));
-  breath.addColorStop(1, 'rgba(0,0,0,0)');
+  const breath = ctx.createRadialGradient(c, c, c * 0.16, c, c, c * 0.68);
+  breath.addColorStop(0.0, 'rgba(0,0,0,0)');
+  breath.addColorStop(0.35, hexToRgba(hexColor, 0.34));
+  breath.addColorStop(0.68, hexToRgba(hexColor, 0.14));
+  breath.addColorStop(1.0, 'rgba(0,0,0,0)');
   ctx.fillStyle = breath;
-  ctx.fillRect(0, 0, size, size);
+  ctx.fill();
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.needsUpdate = true;
@@ -856,11 +776,13 @@ export default function NeuralGraph3D({
 
     const disposables: { dispose: () => void }[] = [];
     const starTexCache = new Map<string, THREE.CanvasTexture>();
-    const getNeuronTex = (hex: string, variantSeed: number) => {
-      // Cache 6 distinct organic dendrite silhouettes per star color so neighbors look organically unique!
-      const variant = Math.abs(Math.floor(variantSeed * 10)) % 6;
-      const key = `${hex}-v${variant}`;
-      if (!starTexCache.has(key)) starTexCache.set(key, createGalaxyNeuronTexture(hex, variant * 1.7 + 1.1));
+    const getNeuronTex = (hex: string, connectionCount: number, seedNum: number) => {
+      const countKey = Math.min(8, Math.max(0, connectionCount));
+      const variant = Math.abs(Math.floor(seedNum * 10)) % 3;
+      const key = `${hex}-c${countKey}-v${variant}`;
+      if (!starTexCache.has(key)) {
+        starTexCache.set(key, createGalaxyNeuronTexture(hex, countKey, variant * 1.9 + 0.7));
+      }
       return starTexCache.get(key)!;
     };
 
@@ -919,12 +841,13 @@ export default function NeuralGraph3D({
       scene.add(picker);
       hitMeshes.push(picker);
 
-      // Futuristic Galaxy-Neuron Soma with organic branching dendrites
+      // Minimal smooth neuron soma — tendril count scales directly with how many people it connects to
       const phaseSeed = (p.uuid.charCodeAt(p.uuid.length - 1) % 13) * 0.31;
+      const connectionCount = neighborsMap.get(p.uuid)?.size ?? 0;
       const haloMat = new THREE.SpriteMaterial({
-        map: getNeuronTex(starHex, phaseSeed),
+        map: getNeuronTex(starHex, connectionCount, phaseSeed),
         transparent: true,
-        opacity: 0.98,
+        opacity: 0.96,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });

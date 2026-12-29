@@ -39,12 +39,12 @@ interface PersonDrawerProps {
 }
 
 const STAR_COLOR_PRESETS = [
+  { hex: '#FFFFFF', label: 'Цагаан од (Анхдагч)' },
   { hex: '#F5C451', label: 'Алтан нар' },
   { hex: '#38BDF8', label: 'Тэнгэрийн хөх' },
   { hex: '#34D399', label: 'Маргад' },
   { hex: '#C084FC', label: 'Нил ягаан' },
   { hex: '#FB7185', label: 'Бадмаараг' },
-  { hex: '#E2E8F0', label: 'Мөнгөн од' },
 ];
 
 export default function PersonDrawer({
@@ -223,7 +223,7 @@ export default function PersonDrawer({
               <span>Өөр өнгө</span>
               <input
                 type="color"
-                value={person.customColor ?? (isLiving ? '#34D399' : era.color)}
+                value={person.customColor ?? '#FFFFFF'}
                 onChange={(e) => onUpdateColor(person.uuid, e.target.value)}
                 className="h-5 w-5 cursor-pointer rounded-full border-0 bg-transparent p-0"
               />
@@ -231,7 +231,7 @@ export default function PersonDrawer({
           </div>
           <div className="flex items-center gap-2">
             {STAR_COLOR_PRESETS.map((c) => {
-              const activeHex = person.customColor ?? (isLiving ? '#34D399' : era.color);
+              const activeHex = person.customColor ?? '#FFFFFF';
               const isAct = activeHex.toLowerCase() === c.hex.toLowerCase();
               return (
                 <button
