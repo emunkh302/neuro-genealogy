@@ -48,10 +48,65 @@ const LOD_LABEL: Record<LodMode, { title: string; subtitle: string; color: strin
   },
 };
 
-function getStarColor(p: MasterPerson, isHighlighted: boolean): string {
+// Cohesive branch wire colors so continuing lineage vs split branches vs spouses read effortlessly
+const BRANCH_COLORS: Record<string, string> = {
+  golden_main: '#F5C451', // Үндсэн үргэлжилсэн Алтан ураг (Нэг өнгөөр)
+  jochi: '#60A5FA', // Зүчи / Бат хан / Алтан Орд + Хасар
+  chagatai: '#2DD4BF', // Цагадайн улс
+  ogedei: '#FB923C', // Өгэдэй / Гүюг хаан
+  tolui: '#A78BFA', // Мөнх / Хүлэгү / Аригбөх
+  khalkha: '#34D399', // Барсболд / Алтан хан / Гэрсэнз (Халх)
+};
+
+const SPOUSE_COLOR = '#F472B6'; // Эхнэр / Нөхөр холбоос
+
+// Soft historical-era overall color tint
+const HISTORICAL_ERA_COLORS: Record<string, string> = {
+  LEGENDARY: '#C4B5FD', // Домогт эртний үе
+  PRE_IMPERIAL: '#E9D5FF', // Хамаг Монгол
+  IMPERIAL: '#F5C451', // Их Монгол Улс
+  YUAN: '#FB923C', // Их Юань Улс
+  NORTHERN_YUAN: '#38BDF8', // Умард Юань Улс
+};
+
+function getStarColor(p: MasterPerson, isHighlighted: boolean, activeTab: MainTab): string {
   if (isHighlighted) return '#38BDF8';
   if (p.customColor) return p.customColor;
+
+  if (activeTab === 'ALTAN_URAG') {
+    // Side branches carry their own distinct cohesive color
+    if (p.branchGroup !== 'golden_main' && BRANCH_COLORS[p.branchGroup]) {
+      return BRANCH_COLORS[p.branchGroup];
+    }
+    // Main continuing Golden Lineage gently reflects its historical era
+    return HISTORICAL_ERA_COLORS[p.era] ?? '#F5C451';
+  }
+
+  // User's own tree & Mongol public views stay pure white by default
   return '#FFFFFF';
+}
+
+function getEdgeColor(
+  parentObj: MasterPerson | undefined,
+  childObj: MasterPerson | undefined,
+  isHighlight: boolean,
+  isDisputed: boolean,
+  activeTab: MainTab
+): string {
+  if (isHighlight) return '#38BDF8';
+  if (isDisputed) return '#FB7185';
+  if (activeTab !== 'ALTAN_URAG') {
+    return parentObj?.customColor ?? childObj?.customColor ?? '#FFFFFF';
+  }
+  // If continuing down the main Golden Lineage, keep ONE unified Imperial Gold color!
+  if (childObj?.branchGroup === 'golden_main' && parentObj?.branchGroup === 'golden_main') {
+    return BRANCH_COLORS.golden_main;
+  }
+  // Branching lineage carries that branch's distinct color
+  if (childObj?.branchGroup && BRANCH_COLORS[childObj.branchGroup]) {
+    return BRANCH_COLORS[childObj.branchGroup];
+  }
+  return BRANCH_COLORS.golden_main;
 }
 
 function hexToRgba(hex: string, alpha: number): string {
@@ -832,7 +887,7 @@ export default function NeuralGraph3D({
         'pub-enkhjin',
       ].includes(p.uuid);
 
-      const starHex = getStarColor(p, isHighlight);
+      const starHex = getStarColor(p, isHighlight, activeTab);
 
       // Invisible click/hover picker
       const picker = new THREE.Mesh(hitGeo, hitMat);
@@ -979,24 +1034,24 @@ export default function NeuralGraph3D({
       const isHighlight = highlightFactSet.has(f.factId);
       const isDisputed = f.status === 'DISPUTED';
       const parentObj = state.persons.find((x) => x.uuid === f.parentId);
-      const baseHex = isHighlight
-        ? '#38BDF8'
-        : isDisputed
-          ? '#FB7185'
-          : parentObj
-            ? getStarColor(parentObj, false)
-            : '#F5C451';
+      const childObj = state.persons.find((x) => x.uuid === f.childId);
+      const baseHex = getEdgeColor(parentObj, childObj, isHighlight, isDisputed, activeTab);
 
       const lineGeo = new THREE.BufferGeometry();
       lineGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array((SEGMENTS + 1) * 3), 3));
       lineGeo.setAttribute('aProgress', new THREE.BufferAttribute(progressArr, 1));
       disposables.push(lineGeo);
 
+      const isMainGoldenEdge =
+        activeTab === 'ALTAN_URAG' &&
+        parentObj?.branchGroup === 'golden_main' &&
+        childObj?.branchGroup === 'golden_main';
+
       const uniforms = {
         uTime: { value: 0 },
-        uSpeed: { value: isHighlight ? 0.52 : isDisputed ? 0.34 : 0.2 + (i % 5) * 0.032 },
+        uSpeed: { value: isHighlight ? 0.52 : isDisputed ? 0.34 : isMainGoldenEdge ? 0.24 : 0.18 + (i % 5) * 0.03 },
         uPhase: { value: (i * 0.173) % 1 },
-        uBaseOpacity: { value: isHighlight ? 0.3 : isDisputed ? 0.18 : 0.09 },
+        uBaseOpacity: { value: isHighlight ? 0.34 : isDisputed ? 0.22 : isMainGoldenEdge ? 0.24 : 0.17 },
         uDim: { value: 1.0 },
         uColor: { value: new THREE.Color(baseHex) },
         uPulseColor: { value: new THREE.Color(starTextColor(baseHex, 0.72)) },
@@ -1039,11 +1094,11 @@ export default function NeuralGraph3D({
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
       const mat = new THREE.LineDashedMaterial({
-        color: 0xf472b6,
-        dashSize: 1.5,
-        gapSize: 1.8,
+        color: new THREE.Color(SPOUSE_COLOR),
+        dashSize: 1.8,
+        gapSize: 1.4,
         transparent: true,
-        opacity: 0.24,
+        opacity: 0.55,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });
@@ -1309,7 +1364,7 @@ export default function NeuralGraph3D({
         attr.needsUpdate = true;
         sp.line.computeLineDistances();
         const linked = selId && (sp.a.uuid === selId || sp.b.uuid === selId);
-        sp.mat.opacity = !selId ? 0.24 : linked ? 0.65 : 0.05;
+        sp.mat.opacity = !selId ? 0.52 : linked ? 0.88 : 0.08;
       }
 
       bgStars.rotation.y = elapsed * 0.0025;
@@ -1384,7 +1439,7 @@ export default function NeuralGraph3D({
           <div>
             <p
               className="text-xs font-semibold"
-              style={{ color: starTextColor(getStarColor(hoverInfo.person, false), 0.3) }}
+              style={{ color: starTextColor(getStarColor(hoverInfo.person, false, activeTab), 0.3) }}
             >
               {getDisplayName(hoverInfo.person)}
             </p>
@@ -1510,6 +1565,52 @@ export default function NeuralGraph3D({
           </button>
         </div>
       </div>
+
+      {/* Subtle Color Legend for Алтан ураг lineages, spouses & historical eras */}
+      {!tourActive && activeTab === 'ALTAN_URAG' && (
+        <div className="pointer-events-none absolute bottom-14 left-4 z-20 hidden flex-col gap-1.5 rounded-2xl bg-[#040812]/62 px-3.5 py-2.5 text-[10px] text-slate-300 backdrop-blur-md lg:flex">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-0.5 w-4 rounded-full bg-[#F5C451]" /> Гол удам
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-0 w-4 border-t border-dashed border-[#F472B6]" /> Эхнэр/Нөхөр
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-0.5 w-3 rounded-full bg-[#60A5FA]" /> Зүчи/Хасар
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-0.5 w-3 rounded-full bg-[#2DD4BF]" /> Цагадай
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-0.5 w-3 rounded-full bg-[#FB923C]" /> Өгэдэй
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-0.5 w-3 rounded-full bg-[#A78BFA]" /> Мөнх/Хүлэгү
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-0.5 w-3 rounded-full bg-[#34D399]" /> Халх/Алтан хан
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-white/10 pt-1 text-slate-400">
+            <span className="inline-flex items-center gap-1">
+              <span className="h-2 w-2 rounded-full bg-[#C4B5FD]" /> Домогт үе
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="h-2 w-2 rounded-full bg-[#E9D5FF]" /> Хамаг Монгол
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="h-2 w-2 rounded-full bg-[#F5C451]" /> Их Монгол
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="h-2 w-2 rounded-full bg-[#FB923C]" /> Юань
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="h-2 w-2 rounded-full bg-[#38BDF8]" /> Умард Юань
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* Subtle Bottom-Left Hint */}
       <div className="pointer-events-none absolute bottom-4 left-4 z-20 hidden items-center gap-2 rounded-xl bg-black/30 px-3 py-1.5 text-[11px] text-slate-400 backdrop-blur-md lg:flex">
