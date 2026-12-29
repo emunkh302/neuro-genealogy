@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  Activity,
   Calculator,
   Compass,
+  Crown,
   Download,
   GitFork,
+  Globe2,
   History,
+  Home,
   ListTree,
   Network,
   RotateCcw,
@@ -26,16 +28,19 @@ import {
   makeId,
   saveGraphState,
 } from './lib/graphEngine';
+import { generatePortraitDataUrl } from './lib/avatars';
 import {
   ERA_META,
   type ConsensusBallot,
   type EvidenceType,
   type GenealogyGraphState,
+  type MainTab,
 } from './types/genealogy';
 import NeuralGraph3D from './components/NeuralGraph3D';
 import TimelineTreeView from './components/TimelineTreeView';
 import PersonDrawer from './components/PersonDrawer';
 import AddMergeModal, { type ModalMode } from './components/AddMergeModal';
+import MongolCommunityPanel from './components/MongolCommunityPanel';
 import {
   AuditPanel,
   ConsensusPanel,
@@ -44,14 +49,29 @@ import {
 } from './components/FeaturePanels';
 import GuidedTourOverlay, { GOLDEN_LINEAGE_TOUR } from './components/GuidedTourOverlay';
 
-type ActivePanel = 'NONE' | 'KINSHIP' | 'LINEAGE' | 'CONSENSUS' | 'AUDIT';
+type ActivePanel = 'NONE' | 'KINSHIP' | 'LINEAGE' | 'CONSENSUS' | 'AUDIT' | 'MONGOL';
+
+const STORAGE_VERSION_KEY = 'neuro-genealogy-mn-demo-v2';
 
 export default function App() {
-  const [state, setState] = useState<GenealogyGraphState>(() =>
-    loadGraphState(buildGoldenLineageSeed())
-  );
+  const [state, setState] = useState<GenealogyGraphState>(() => {
+    const seed = buildGoldenLineageSeed();
+    const loaded = loadGraphState(seed);
+    // Upgrade legacy saved state missing avatars or public_community nodes gracefully
+    const hasPublic = loaded.persons.some((p) => p.branchGroup === 'public_community');
+    const hasAvatars = loaded.persons.every((p) => Boolean(p.avatarUrl));
+    if (!hasPublic || !hasAvatars || !window.localStorage.getItem(STORAGE_VERSION_KEY)) {
+      window.localStorage.setItem(STORAGE_VERSION_KEY, '2');
+      return seed;
+    }
+    return loaded;
+  });
+
+  // 3 Primary Tabs: Алтан ураг | Манай удам | Монгол
+  const [activeTab, setActiveTab] = useState<MainTab>('ALTAN_URAG');
   const [viewMode, setViewMode] = useState<'3D' | 'TIMELINE'>('3D');
-  const [selectedId, setSelectedId] = useState<string | null>('chinggis');
+  // Start with NO selected person so cards appear ONLY when user clicks a neuron!
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [focusRequest, setFocusRequest] = useState<{ id: string; nonce: number; distance?: number } | null>(null);
   const [activePanel, setActivePanel] = useState<ActivePanel>('NONE');
   const [modalMode, setModalMode] = useState<ModalMode | null>(null);
@@ -83,6 +103,35 @@ export default function App() {
     saveGraphState(state);
   }, [state]);
 
+  // Filter graph cleanly based on the active Tab
+  const visibleState = useMemo<GenealogyGraphState>(() => {
+    let allowedPersons = state.persons;
+    if (activeTab === 'ALTAN_URAG') {
+      allowedPersons = state.persons.filter((p) => p.era !== 'MODERN_BRANCH');
+    } else if (activeTab === 'MANAI_UDAM') {
+      allowedPersons = state.persons.filter(
+        (p) => p.branchGroup === 'user_demo' || p.publicProfile?.isSelf
+      );
+    } else {
+      // MONGOL: Public users (self + friends + suggested public trees & their relatives)
+      allowedPersons = state.persons.filter(
+        (p) => p.branchGroup === 'public_community' || p.publicProfile?.isPublic
+      );
+    }
+    const idSet = new Set(allowedPersons.map((p) => p.uuid));
+    return {
+      ...state,
+      persons: allowedPersons,
+      facts: state.facts.filter((f) => idSet.has(f.parentId) && idSet.has(f.childId)),
+      spouses: state.spouses.filter((s) => idSet.has(s.personAId) && idSet.has(s.personBId)),
+    };
+  }, [state, activeTab]);
+
+  const selfPerson = useMemo(
+    () => state.persons.find((p) => p.publicProfile?.isSelf) ?? null,
+    [state.persons]
+  );
+
   const selectedPerson = useMemo(
     () => state.persons.find((p) => p.uuid === selectedId) ?? null,
     [state.persons, selectedId]
@@ -99,7 +148,12 @@ export default function App() {
             c.clanName.toLowerCase().includes(q) ||
             (c.title ?? '').toLowerCase().includes(q)
         );
-        return nameMatch || ERA_META[p.era].label.toLowerCase().includes(q);
+        return (
+          nameMatch ||
+          ERA_META[p.era].label.toLowerCase().includes(q) ||
+          (p.publicProfile?.school ?? '').toLowerCase().includes(q) ||
+          (p.publicProfile?.province ?? '').toLowerCase().includes(q)
+        );
       })
       .slice(0, 8);
   }, [searchQuery, state.persons]);
@@ -109,14 +163,35 @@ export default function App() {
     return findKinshipPath(state, kinA, kinB, 9);
   }, [state, kinA, kinB, kinshipActive, activePanel]);
 
-  // Auto-fly camera to common ancestor when Kinship Check highlights a path
   useEffect(() => {
     if ((kinshipActive || activePanel === 'KINSHIP') && kinshipResult?.commonAncestorId) {
-      setFocusRequest({ id: kinshipResult.commonAncestorId, nonce: Date.now() });
+      setFocusRequest({ id: kinshipResult.commonAncestorId, nonce: Date.now(), distance: 56 });
     }
   }, [kinshipActive, activePanel, kinshipResult?.commonAncestorId]);
 
-  const selectAndFocus = (id: string, distance?: number) => {
+  const switchTab = (tab: MainTab) => {
+    setActiveTab(tab);
+    setSelectedId(null);
+    setTourOpen(false);
+    setTourPlaying(false);
+    if (tab === 'MONGOL') {
+      setActivePanel('MONGOL');
+    } else if (activePanel === 'MONGOL') {
+      setActivePanel('NONE');
+    }
+  };
+
+  const selectAndFocus = (id: string, distance = 44) => {
+    const target = state.persons.find((p) => p.uuid === id);
+    if (target) {
+      if (target.era !== 'MODERN_BRANCH' && activeTab !== 'ALTAN_URAG') {
+        setActiveTab('ALTAN_URAG');
+      } else if (target.branchGroup === 'public_community' && activeTab !== 'MONGOL') {
+        setActiveTab('MONGOL');
+      } else if (target.branchGroup === 'user_demo' && activeTab === 'ALTAN_URAG') {
+        setActiveTab('MANAI_UDAM');
+      }
+    }
     setSelectedId(id);
     setFocusRequest({ id, nonce: Date.now(), distance });
     setSearchOpen(false);
@@ -126,11 +201,17 @@ export default function App() {
   const jumpTour = (idx: number) => {
     const safeIdx = (idx + GOLDEN_LINEAGE_TOUR.length) % GOLDEN_LINEAGE_TOUR.length;
     const stop = GOLDEN_LINEAGE_TOUR[safeIdx];
+    const target = state.persons.find((p) => p.uuid === stop.personId);
     setTourIndex(safeIdx);
     setViewMode('3D');
     setActivePanel('NONE');
+    if (target?.era === 'MODERN_BRANCH') {
+      setActiveTab('MANAI_UDAM');
+    } else {
+      setActiveTab('ALTAN_URAG');
+    }
     setSelectedId(stop.personId);
-    setFocusRequest({ id: stop.personId, nonce: Date.now(), distance: stop.distance ?? 32 });
+    setFocusRequest({ id: stop.personId, nonce: Date.now(), distance: stop.distance ?? 42 });
   };
 
   const startTour = () => {
@@ -140,6 +221,53 @@ export default function App() {
   };
 
   // ---- Mutations ----
+  const handleToggleFriend = (personId: string) => {
+    const target = state.persons.find((p) => p.uuid === personId);
+    if (!target || !target.publicProfile) return;
+    const nextFriend = !target.publicProfile.isFriend;
+    setState((prev) => ({
+      ...prev,
+      persons: prev.persons.map((p) =>
+        p.uuid === personId && p.publicProfile
+          ? { ...p, publicProfile: { ...p.publicProfile, isFriend: nextFriend } }
+          : p
+      ),
+      auditLog: appendAudit(
+        prev.auditLog,
+        'Хэрэглэгч (Демо)',
+        nextFriend ? 'FRIEND_ADDED' : 'FRIEND_REMOVED',
+        'PublicUser',
+        personId,
+        `«${getDisplayName(target)}» (${target.publicProfile?.province ?? ''}) — ${
+          nextFriend ? 'найзаар нэмэгдлээ.' : 'найзаас хасагдлаа.'
+        }`
+      ),
+    }));
+    showToast(
+      nextFriend
+        ? `«${getDisplayName(target)}» найзаар нэмэгдлээ!`
+        : `«${getDisplayName(target)}» найзаас хасагдлаа.`
+    );
+  };
+
+  const handleUpdateAvatar = (personId: string, avatarDataUrl: string) => {
+    setState((prev) => ({
+      ...prev,
+      persons: prev.persons.map((p) =>
+        p.uuid === personId ? { ...p, avatarUrl: avatarDataUrl } : p
+      ),
+      auditLog: appendAudit(
+        prev.auditLog,
+        'Хэрэглэгч (Демо)',
+        'AVATAR_UPDATED',
+        'MasterPerson',
+        personId,
+        'Профайл зураг шинэчлэгдлээ.'
+      ),
+    }));
+    showToast('Нейроны профайл зураг шинэчлэгдлээ!');
+  };
+
   const handleCreateNewRoot = (payload: {
     fullName: string;
     clanName: string;
@@ -151,7 +279,7 @@ export default function App() {
     danVerified: boolean;
   }) => {
     const id = makeId('usr');
-    const existingModernCount = state.persons.filter((p) => p.era === 'MODERN_BRANCH').length;
+    const existingModernCount = state.persons.filter((p) => p.branchGroup === 'user_demo').length;
     const newPerson = {
       uuid: id,
       status: 'ALIVE' as const,
@@ -163,8 +291,9 @@ export default function App() {
       accessLevel: 2 as const,
       danVerifiedMock: payload.danVerified,
       branchGroup: 'user_demo',
+      avatarUrl: generatePortraitDataUrl(id, payload.fullName, payload.gender, 'MODERN_BRANCH', false),
       summary: payload.note ?? `${payload.branchLabel} — хэрэглэгчийн эхлүүлсэн бие даасан ургийн мод.`,
-      laneX: 8.5 + (existingModernCount % 4) * 2.1,
+      laneX: -2 + (existingModernCount % 4) * 2.4,
       laneZ: -1.5 + Math.floor(existingModernCount / 4) * 2.0,
       claims: [
         {
@@ -192,7 +321,9 @@ export default function App() {
         `«${payload.fullName}» (${payload.clanName}) бие даасан ургийн мод эхлүүллээ.`
       ),
     }));
-    selectAndFocus(id);
+    setActiveTab('MANAI_UDAM');
+    setSelectedId(id);
+    setFocusRequest({ id, nonce: Date.now(), distance: 44 });
     showToast(`«${payload.fullName}» шинэ ургийн мод үүсгэлээ!`);
   };
 
@@ -226,10 +357,11 @@ export default function App() {
       gender: payload.gender,
       birthYearApprox: payload.birthYear,
       generationIndex: gen,
-      era: anchor.era === 'LEGENDARY' ? 'PRE_IMPERIAL' as const : anchor.era === 'MODERN_BRANCH' ? 'MODERN_BRANCH' as const : 'MODERN_BRANCH' as const,
+      era: 'MODERN_BRANCH' as const,
       isRootPublic: false,
       accessLevel: 2 as const,
       branchGroup: 'user_demo',
+      avatarUrl: generatePortraitDataUrl(id, payload.fullName, payload.gender, 'MODERN_BRANCH', false),
       summary: `${getDisplayName(anchor)} зангилаанаас нэмсэн ${
         payload.relation === 'CHILD' ? 'үр хүүхэд' : payload.relation === 'PARENT' ? 'эцэг/эх' : 'хань'
       }.`,
@@ -309,7 +441,9 @@ export default function App() {
         `«${getDisplayName(anchor)}» → «${payload.fullName}» холбогдлоо.`
       ),
     }));
-    selectAndFocus(id);
+    setActiveTab('MANAI_UDAM');
+    setSelectedId(id);
+    setFocusRequest({ id, nonce: Date.now(), distance: 44 });
     showToast(`«${payload.fullName}» сүлжээнд амжилттай нэмэгдлээ!`);
   };
 
@@ -470,12 +604,13 @@ export default function App() {
 
   const handleResetDemo = () => {
     clearGraphState();
+    window.localStorage.setItem(STORAGE_VERSION_KEY, '2');
     const fresh = buildGoldenLineageSeed();
     setState(fresh);
-    setSelectedId('chinggis');
+    setSelectedId(null);
     setKinshipActive(false);
     setActivePanel('NONE');
-    showToast('Анхны Бөртэ Чоно → Лигдэн хааны санг сэргээлээ.');
+    showToast('Анхны санг сэргээлээ.');
   };
 
   const handleExportJson = () => {
@@ -492,31 +627,48 @@ export default function App() {
   return (
     <div className="cosmic-bg relative h-screen w-screen overflow-hidden font-sans text-slate-100">
       {/* ---- Top Floating Command Bar ---- */}
-      <header className="pointer-events-none absolute left-0 right-0 top-0 z-30 flex items-center justify-between gap-3 px-4 py-3.5 md:px-6">
-        {/* Brand */}
-        <div className="pointer-events-auto flex items-center gap-3 rounded-2xl glass-panel px-3.5 py-2">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-altan-400 to-altan-600 text-obsidian shadow-lg shadow-amber-900/40">
-            <GitFork className="h-5 w-5" />
-          </div>
-          <div className="leading-tight">
-            <div className="flex items-center gap-2">
-              <span className="font-display text-lg font-bold tracking-wide altan-text">
-                НЕЙРО-УРАГ
-              </span>
-              <span className="hidden items-center gap-1 rounded-full border border-emerald-400/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-300 sm:inline-flex">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-soft-pulse" />
-                ДЕМО
-              </span>
+      <header className="pointer-events-none absolute left-0 right-0 top-0 z-30 flex items-center justify-between gap-2 px-3 py-3 md:px-5">
+        {/* Brand + 3 Primary Tabs */}
+        <div className="pointer-events-auto flex items-center gap-2">
+          <div className="flex items-center gap-2.5 rounded-2xl glass-panel px-3 py-2">
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-altan-400 to-altan-600 text-obsidian shadow-lg shadow-amber-900/40">
+              <GitFork className="h-4 w-4" />
             </div>
-            <p className="hidden text-[10px] text-slate-400 md:block">
-              Бөртэ Чоно → Чингис хаан → Лигдэн хаан ({state.persons.length} зангилаа)
-            </p>
+            <span className="hidden font-display text-lg font-bold tracking-wide altan-text lg:inline">
+              НЕЙРО-УРАГ
+            </span>
+          </div>
+
+          {/* Primary Tabs: Алтан ураг | Манай удам | Монгол */}
+          <div className="flex items-center gap-0.5 rounded-2xl glass-panel p-1">
+            {[
+              { key: 'ALTAN_URAG' as MainTab, label: 'Алтан ураг', icon: Crown },
+              { key: 'MANAI_UDAM' as MainTab, label: 'Манай удам', icon: Home },
+              { key: 'MONGOL' as MainTab, label: 'Монгол', icon: Globe2 },
+            ].map((t) => {
+              const Icon = t.icon;
+              const isAct = activeTab === t.key;
+              return (
+                <button
+                  key={t.key}
+                  onClick={() => switchTab(t.key)}
+                  className={`flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition sm:px-3 ${
+                    isAct
+                      ? 'bg-altan-500/25 text-altan-200'
+                      : 'text-slate-400 hover:bg-white/10 hover:text-white'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  <span className="whitespace-nowrap">{t.label}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
         {/* Center Search */}
-        <div className="pointer-events-auto relative hidden max-w-sm flex-1 md:block">
-          <div className="flex items-center gap-2 rounded-2xl glass-panel px-3.5 py-2">
+        <div className="pointer-events-auto relative hidden max-w-xs flex-1 xl:block">
+          <div className="flex items-center gap-2 rounded-2xl glass-panel px-3 py-2">
             <Search className="h-4 w-4 text-slate-400" />
             <input
               value={searchQuery}
@@ -525,7 +677,7 @@ export default function App() {
                 setSearchQuery(e.target.value);
                 setSearchOpen(true);
               }}
-              placeholder="Хаан, өвөг, овог хайх (ж.нь: Хубилай)..."
+              placeholder="Хаан, найз, сургууль, нутаг..."
               className="w-full bg-transparent text-xs text-white placeholder-slate-400 focus:outline-none"
             />
           </div>
@@ -535,12 +687,17 @@ export default function App() {
                 <button
                   key={p.uuid}
                   onClick={() => selectAndFocus(p.uuid)}
-                  className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs transition hover:bg-white/10"
+                  className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs transition hover:bg-white/10"
                 >
-                  <span className="font-medium text-white">{getDisplayName(p)}</span>
-                  <span className="text-[10px] text-slate-400">
-                    {p.generationIndex}-р үе • {ERA_META[p.era].label}
-                  </span>
+                  <img src={p.avatarUrl} alt="" className="h-7 w-7 rounded-full object-cover" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-medium text-white">{getDisplayName(p)}</p>
+                    <p className="truncate text-[10px] text-slate-400">
+                      {p.publicProfile?.isPublic
+                        ? `${p.publicProfile.province} • ${p.publicProfile.school}`
+                        : `${p.generationIndex}-р үе • ${ERA_META[p.era].label}`}
+                    </p>
+                  </div>
                 </button>
               ))}
             </div>
@@ -548,47 +705,40 @@ export default function App() {
         </div>
 
         {/* Right Actions */}
-        <div className="pointer-events-auto flex items-center gap-2">
-          {/* View Toggle */}
-          <div className="flex items-center rounded-2xl glass-panel p-1">
+        <div className="pointer-events-auto flex items-center gap-1.5">
+          <div className="hidden items-center rounded-2xl glass-panel p-1 sm:flex">
             <button
               onClick={() => setViewMode('3D')}
-              className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium transition ${
-                viewMode === '3D'
-                  ? 'bg-altan-500/25 text-altan-300'
-                  : 'text-slate-400 hover:text-white'
+              className={`flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-medium transition ${
+                viewMode === '3D' ? 'bg-altan-500/25 text-altan-300' : 'text-slate-400 hover:text-white'
               }`}
             >
-              <Network className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">3D Нейрон</span>
+              <Network className="h-3.5 w-3.5" /> 3D
             </button>
             <button
               onClick={() => setViewMode('TIMELINE')}
-              className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium transition ${
-                viewMode === 'TIMELINE'
-                  ? 'bg-altan-500/25 text-altan-300'
-                  : 'text-slate-400 hover:text-white'
+              className={`flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-medium transition ${
+                viewMode === 'TIMELINE' ? 'bg-altan-500/25 text-altan-300' : 'text-slate-400 hover:text-white'
               }`}
             >
-              <ListTree className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">2D Үе</span>
+              <ListTree className="h-3.5 w-3.5" /> 2D
             </button>
           </div>
 
           <button
             onClick={startTour}
-            className="hidden items-center gap-1.5 rounded-2xl border border-altan-400/35 bg-altan-500/15 px-3 py-2 text-xs font-semibold text-altan-200 transition hover:bg-altan-500/25 lg:flex"
+            className="hidden items-center gap-1.5 rounded-2xl bg-altan-500/15 px-3 py-2 text-xs font-semibold text-altan-200 transition hover:bg-altan-500/25 lg:flex"
           >
             <Compass className="h-3.5 w-3.5 text-altan-400" />
-            Алтан ургийн аялал
+            Аялал
           </button>
 
           <button
             onClick={() => setModalMode({ type: 'NEW_ROOT' })}
-            className="flex items-center gap-1.5 rounded-2xl bg-gradient-to-r from-altan-400 to-altan-600 px-3.5 py-2 text-xs font-bold text-obsidian shadow-lg shadow-amber-900/35 transition hover:brightness-110"
+            className="flex items-center gap-1.5 rounded-2xl bg-gradient-to-r from-altan-400 to-altan-600 px-3 py-2 text-xs font-bold text-obsidian shadow-lg shadow-amber-900/35 transition hover:brightness-110"
           >
             <UserPlus className="h-4 w-4" />
-            <span className="hidden sm:inline">Өөрийн ураг эхлүүлэх</span>
+            <span className="hidden md:inline">Ураг эхлүүлэх</span>
           </button>
         </div>
       </header>
@@ -596,6 +746,7 @@ export default function App() {
       {/* ---- Left Tool Rail ---- */}
       <nav className="absolute left-4 top-1/2 z-20 hidden -translate-y-1/2 flex-col gap-2 rounded-2xl glass-panel p-1.5 md:flex">
         {[
+          { key: 'MONGOL' as const, icon: Globe2, title: 'Найзууд & Санал болгох' },
           { key: 'KINSHIP' as const, icon: Users, title: '9 үеийн цус ойртолт' },
           { key: 'LINEAGE' as const, icon: Calculator, title: 'Түүхэн өвийн шалгуур' },
           { key: 'CONSENSUS' as const, icon: Scale, title: 'Жигнэсэн санал хураалт' },
@@ -613,12 +764,12 @@ export default function App() {
               }}
               className={`group relative flex h-10 w-10 items-center justify-center rounded-xl transition ${
                 active
-                  ? 'bg-altan-500/25 text-altan-300 ring-1 ring-altan-400/50'
+                  ? 'bg-altan-500/25 text-altan-300'
                   : 'text-slate-400 hover:bg-white/10 hover:text-white'
               }`}
             >
               <Icon className="h-4 w-4" />
-              <span className="pointer-events-none absolute left-12 whitespace-nowrap rounded-lg border border-white/10 bg-[#090f1d]/95 px-2.5 py-1 text-[11px] font-medium text-white opacity-0 shadow-xl transition group-hover:opacity-100">
+              <span className="pointer-events-none absolute left-12 whitespace-nowrap rounded-lg bg-[#090f1d]/95 px-2.5 py-1 text-[11px] font-medium text-white opacity-0 shadow-xl transition group-hover:opacity-100">
                 {item.title}
               </span>
             </button>
@@ -644,24 +795,24 @@ export default function App() {
       </nav>
 
       {/* Mobile Compact Feature Bar */}
-      <div className="absolute left-3 top-[68px] z-20 flex gap-1.5 overflow-x-auto md:hidden">
+      <div className="absolute left-3 right-3 top-[66px] z-20 flex gap-1.5 overflow-x-auto md:hidden">
         <button
           onClick={startTour}
-          className="whitespace-nowrap rounded-xl border border-altan-400/35 bg-altan-500/20 px-3 py-1.5 text-[11px] font-semibold text-altan-200"
+          className="whitespace-nowrap rounded-xl bg-altan-500/20 px-3 py-1.5 text-[11px] font-semibold text-altan-200 backdrop-blur-md"
         >
           Аялал
         </button>
         {[
+          { key: 'MONGOL' as const, label: 'Найз' },
           { key: 'KINSHIP' as const, label: '9 үе' },
           { key: 'LINEAGE' as const, label: 'Шалгуур' },
           { key: 'CONSENSUS' as const, label: 'Санал' },
-          { key: 'AUDIT' as const, label: 'Аудит' },
         ].map((item) => (
           <button
             key={item.key}
             onClick={() => setActivePanel(activePanel === item.key ? 'NONE' : item.key)}
             className={`whitespace-nowrap rounded-xl px-3 py-1.5 text-[11px] font-medium glass-panel ${
-              activePanel === item.key ? 'text-altan-300 ring-1 ring-altan-400/50' : 'text-slate-300'
+              activePanel === item.key ? 'text-altan-300' : 'text-slate-300'
             }`}
           >
             {item.label}
@@ -673,17 +824,21 @@ export default function App() {
       <main className="h-full w-full">
         {viewMode === '3D' ? (
           <NeuralGraph3D
-            state={state}
+            state={visibleState}
+            activeTab={activeTab}
             selectedId={selectedId}
             highlightPersonIds={kinshipResult?.pathPersonIds ?? []}
             highlightFactIds={kinshipResult?.pathFactIds ?? []}
             focusRequest={focusRequest}
             tourActive={tourOpen}
-            onSelectPerson={(id) => setSelectedId(id)}
+            onSelectPerson={(id) => {
+              setSelectedId(id);
+              setFocusRequest({ id, nonce: Date.now(), distance: 44 });
+            }}
           />
         ) : (
           <TimelineTreeView
-            state={state}
+            state={visibleState}
             selectedId={selectedId}
             highlightPersonIds={kinshipResult?.pathPersonIds ?? []}
             onSelectPerson={(id) => setSelectedId(id)}
@@ -691,7 +846,16 @@ export default function App() {
         )}
       </main>
 
-      {/* ---- Active Feature Panel ---- */}
+      {/* ---- Active Feature Panels ---- */}
+      {activePanel === 'MONGOL' && (
+        <MongolCommunityPanel
+          state={state}
+          selfPerson={selfPerson}
+          onToggleFriend={handleToggleFriend}
+          onVisitPerson={(id) => selectAndFocus(id, 44)}
+          onClose={() => setActivePanel('NONE')}
+        />
+      )}
       {activePanel === 'KINSHIP' && (
         <KinshipPanel
           state={state}
@@ -740,18 +904,19 @@ export default function App() {
         <AuditPanel state={state} onClose={() => setActivePanel('NONE')} />
       )}
 
-      {/* ---- Right Person Inspector Drawer (hidden during guided tour for unobstructed cinema view) ---- */}
+      {/* ---- Borderless Right Person Inspector Drawer (ONLY shown after user clicks a person!) ---- */}
       {selectedPerson && !tourOpen && (
         <PersonDrawer
           person={selectedPerson}
           state={state}
           onClose={() => setSelectedId(null)}
-          onSelectPerson={(id) => selectAndFocus(id)}
+          onSelectPerson={(id) => selectAndFocus(id, 44)}
           onOpenAddRelative={(anchorId, relation) =>
             setModalMode({ type: 'ADD_RELATIVE', anchorId, relation })
           }
           onOpenMerge={(anchorId) => setModalMode({ type: 'MERGE', anchorId })}
           onAddClaimVariant={handleAddClaimVariant}
+          onUpdateAvatar={handleUpdateAvatar}
           onLegalLockFact={handleLegalLockFact}
           onCheckKinshipFrom={(id) => {
             setKinA(id);
@@ -789,22 +954,9 @@ export default function App() {
         />
       )}
 
-      {/* ---- Live Subtle Legend (Top-Left below header, 3D view only) ---- */}
-      {activePanel === 'NONE' && viewMode === '3D' && (
-        <div className="pointer-events-none absolute left-20 top-20 z-10 hidden items-center gap-3 rounded-xl bg-black/30 px-3 py-1.5 text-[10px] text-slate-300 backdrop-blur-md lg:flex">
-          <Activity className="h-3 w-3 text-altan-400" />
-          {Object.entries(ERA_META).map(([k, v]) => (
-            <span key={k} className="inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full" style={{ backgroundColor: v.color }} />
-              {v.label}
-            </span>
-          ))}
-        </div>
-      )}
-
       {/* ---- Toast Notification ---- */}
       {toast && (
-        <div className="fixed bottom-20 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 rounded-2xl border border-altan-400/40 bg-[#0b1222]/95 px-4 py-2.5 text-xs font-medium text-altan-200 shadow-2xl backdrop-blur-xl">
+        <div className="fixed bottom-20 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 rounded-2xl bg-[#0b1222]/92 px-4 py-2.5 text-xs font-medium text-altan-200 shadow-2xl backdrop-blur-xl">
           <Sparkles className="h-4 w-4 text-altan-400" />
           {toast}
         </div>

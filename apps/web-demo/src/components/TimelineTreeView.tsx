@@ -104,8 +104,15 @@ export default function TimelineTreeView({
                             </div>
                           </div>
 
-                          <p className="mt-2.5 text-sm font-semibold text-white group-hover:text-altan-300">
-                            {getDisplayName(p)}
+                          <p className="mt-2.5 flex items-center gap-2.5 text-sm font-semibold text-white group-hover:text-altan-300">
+                            {p.avatarUrl && (
+                              <img
+                                src={p.avatarUrl}
+                                alt=""
+                                className="h-8 w-8 shrink-0 rounded-full object-cover shadow"
+                              />
+                            )}
+                            <span>{getDisplayName(p)}</span>
                           </p>
                           {claim?.title && (
                             <p className="mt-0.5 line-clamp-1 text-xs text-slate-400">{claim.title}</p>

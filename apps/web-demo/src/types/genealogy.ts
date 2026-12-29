@@ -1,6 +1,7 @@
 export type PersonStatus = 'ALIVE' | 'DECEASED' | 'HISTORICAL_HERITAGE';
 export type Gender = 'MALE' | 'FEMALE';
 export type AccessLevel = 1 | 2 | 3; // 1: Нийтийн, 2: Овгийн/Хамгаалалттай, 3: Хувийн
+export type MainTab = 'ALTAN_URAG' | 'MANAI_UDAM' | 'MONGOL';
 
 export type EraKey =
   | 'LEGENDARY'
@@ -56,6 +57,17 @@ export interface LegalResolution {
   sealSignature: string;
 }
 
+export interface PublicProfileInfo {
+  isPublic: boolean;
+  isFriend?: boolean;
+  isSelf?: boolean;
+  birthLocation: string; // e.g. 'Хэнтий аймаг, Өндөрхаан'
+  province: string; // e.g. 'Хэнтий'
+  school: string; // e.g. 'МУИС'
+  occupation?: string;
+  familyTreeSize?: number;
+}
+
 export interface MasterPerson {
   uuid: string;
   status: PersonStatus;
@@ -69,11 +81,12 @@ export interface MasterPerson {
   isLegendary?: boolean;
   accessLevel: AccessLevel;
   danVerifiedMock?: boolean;
-  branchGroup: string; // e.g. 'golden_main', 'jochi', 'chagatai', 'ogedei', 'tolui', 'khalkha', 'user_demo'
+  branchGroup: string; // 'golden_main', 'jochi', 'chagatai', 'ogedei', 'tolui', 'khalkha', 'user_demo', 'public_community'
+  avatarUrl?: string; // Data URL or uploaded photo shown INSIDE the 3D neuron
+  publicProfile?: PublicProfileInfo;
   summary?: string;
   claims: ProfileClaim[];
   evidence: EvidenceItem[];
-  // Optional 3D layout hint (radial offset) so initial galaxy reads clearly
   laneX?: number;
   laneZ?: number;
 }
@@ -113,8 +126,8 @@ export interface ConsensusBallot {
   id: string;
   voterName: string;
   branchId: string;
-  degreeDistance: number; // 1 = 1-р үе, 2 = 2-р үе, ...
-  reputation: number; // 0.5 - 2.0
+  degreeDistance: number;
+  reputation: number;
   vote: 1 | -1;
   hasEvidenceVeto: boolean;
 }
