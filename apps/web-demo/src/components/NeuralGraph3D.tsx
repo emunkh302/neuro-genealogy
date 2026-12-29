@@ -283,6 +283,14 @@ function createCenteredFaceTexture(
   tex.needsUpdate = true;
 
   if (avatarUrl) {
+    // Patch legacy saved SVG data URLs lacking explicit width/height so browsers never rasterize them as 300x150
+    let normalizedUrl = avatarUrl;
+    if (avatarUrl.startsWith('data:image/svg+xml') && !decodeURIComponent(avatarUrl).includes('width="128"')) {
+      const decoded = decodeURIComponent(avatarUrl.replace(/^data:image\/svg\+xml;charset=utf-8,/, ''));
+      const patched = decoded.replace('<svg ', '<svg width="128" height="128" ');
+      normalizedUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(patched)}`;
+    }
+
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => {
@@ -292,18 +300,19 @@ function createCenteredFaceTexture(
       ctx.arc(c, c, r, 0, Math.PI * 2);
       ctx.clip();
 
-      // Tight dead-center square crop focusing directly on the face
-      const minSide = Math.min(img.width, img.height);
-      const cropSize = minSide * 0.86;
-      const sx = (img.width - cropSize) / 2;
-      const sy = (img.height - cropSize) / 2;
-      ctx.drawImage(img, sx, sy, cropSize, cropSize, c - r, c - r, r * 2, r * 2);
+      const iw = img.naturalWidth || img.width || size;
+      const ih = img.naturalHeight || img.height || size;
+      const minSide = Math.min(iw, ih);
+      const sx = (iw - minSide) / 2;
+      const sy = (ih - minSide) / 2;
+      // Draw cleanly centered square right into the circular star core
+      ctx.drawImage(img, sx, sy, minSide, minSide, c - r, c - r, r * 2, r * 2);
 
       // Soft starlight feather mask around the edges so face radiates as part of the star
       ctx.globalCompositeOperation = 'destination-in';
-      const feather = ctx.createRadialGradient(c, c, r * 0.56, c, c, r);
+      const feather = ctx.createRadialGradient(c, c, r * 0.62, c, c, r);
       feather.addColorStop(0, 'rgba(255,255,255,1)');
-      feather.addColorStop(0.76, 'rgba(255,255,255,0.92)');
+      feather.addColorStop(0.78, 'rgba(255,255,255,0.92)');
       feather.addColorStop(1, 'rgba(255,255,255,0)');
       ctx.fillStyle = feather;
       ctx.fillRect(0, 0, size, size);
@@ -311,7 +320,7 @@ function createCenteredFaceTexture(
 
       tex.needsUpdate = true;
     };
-    img.src = avatarUrl;
+    img.src = normalizedUrl;
   }
 
   return tex;
@@ -390,20 +399,19 @@ function createBorderlessCardTexture(person: MasterPerson, starHex: string): THR
   const years = formatPersonYears(person);
   const isLiving = person.status === 'ALIVE';
 
-  // Pure mist fade — ZERO border stroke / ZERO frame!
-  const bg = ctx.createRadialGradient(
-    canvas.width / 2,
-    canvas.height / 2,
-    20,
-    canvas.width / 2,
-    canvas.height / 2,
-    canvas.width * 0.52
-  );
-  bg.addColorStop(0, 'rgba(3, 6, 14, 0.50)');
-  bg.addColorStop(0.68, 'rgba(3, 6, 14, 0.18)');
+  // Pure elliptical mist fade that reaches alpha 0 BEFORE every canvas edge (zero rectangular box edge!)
+  ctx.save();
+  ctx.translate(canvas.width / 2, canvas.height / 2);
+  ctx.scale(1.0, canvas.height / canvas.width);
+  const bg = ctx.createRadialGradient(0, 0, 20, 0, 0, canvas.width * 0.46);
+  bg.addColorStop(0, 'rgba(3, 6, 14, 0.44)');
+  bg.addColorStop(0.55, 'rgba(3, 6, 14, 0.16)');
   bg.addColorStop(1, 'rgba(3, 6, 14, 0)');
   ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.beginPath();
+  ctx.arc(0, 0, canvas.width * 0.46, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
 
   ctx.textAlign = 'center';
   ctx.shadowColor = hexToRgba(starHex, 0.92);
